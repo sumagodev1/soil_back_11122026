@@ -9,6 +9,7 @@ import { dashboardRouter } from './modules/dashboard/dashboard.routes';
 import { designationsRouter } from './modules/designations/designations.routes';
 import { officersRouter } from './modules/officers/officers.routes';
 import { distributorsRouter } from './modules/distributors/distributors.routes';
+import { profilesRouter } from './modules/profiles/profiles.routes';
 import {
   profileChangeRequestsRouter,
   profileVerificationsRouter,
@@ -126,6 +127,8 @@ apiRouter.use('/tiers', tiersRouter);
 apiRouter.use('/designations', designationsRouter);
 apiRouter.use('/officers', officersRouter);
 apiRouter.use('/distributors', distributorsRouter);
+// Cross-kind profile lookups for the Users page (which profile each RBAC user is linked to).
+apiRouter.use('/profiles', profilesRouter);
 apiRouter.use('/profile-verifications', profileVerificationsRouter);
 apiRouter.use('/profile-change-requests', profileChangeRequestsRouter);
 apiRouter.use('/distributor', distributorAppRouter);

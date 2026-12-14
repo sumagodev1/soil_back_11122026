@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Prisma, ProfileStatus } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import type { AccessContext } from '../../shared/access';
+import type { EndReason } from '../app-auth/app-auth.sessions';
 import { BadRequestError, ConflictError, ForbiddenError } from '../../shared/errors/AppError';
 import { booleanQuery, listQuerySchema } from '../../utils/pagination';
 
@@ -290,10 +291,20 @@ export async function outside(locationIds: string[], areaIds: string[]) {
  * Ends every session of a profile's user at once (suspend, deactivate, login off, mobile change): revokes the
  * refresh tokens, which the RBAC authenticate check requires for every request. Their next sign-in is not
  * blocked here (that needs the RBAC change listed as route C).
+ * Mobile-app sessions also get their end reason (the A4 refresh message) and every push token of the user is
+ * removed, so a phone whose session SCT ended stops receiving the user's notifications. The app registers its
+ * token again after the next login.
  */
-export async function endSessions(userId: string | null | undefined, tx: Prisma.TransactionClient = prisma) {
+export async function endSessions(
+  userId: string | null | undefined,
+  tx: Prisma.TransactionClient = prisma,
+  reason: Extract<EndReason, 'INACTIVE' | 'MOBILE_CHANGED'> = 'INACTIVE',
+) {
   if (!userId) return 0;
-  const r = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  const now = new Date();
+  const r = await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+  await tx.appSession.updateMany({ where: { userId, endedAt: null }, data: { endedAt: now, endReason: reason } });
+  await tx.deviceToken.deleteMany({ where: { userId } });
   return r.count;
 }
 

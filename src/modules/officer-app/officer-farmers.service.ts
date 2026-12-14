@@ -332,7 +332,7 @@ export const officerFarmersService = {
       const locked = await lockFarmer(tx, farmerId, f.updatedAt, undefined, EDIT_CONFLICT);
       if (locked.officerId !== me) throw notAssigned();
       await tx.farmerProfile.update({ where: { id: farmerId }, data: { ...data, updatedById: access.userId } });
-      const sessionsEnded = mobileChanged ? await endSessions(f.userId, tx) : 0;
+      const sessionsEnded = mobileChanged ? await endSessions(f.userId, tx, 'MOBILE_CHANGED') : 0;
       // The old number's farmer-app login row goes too (it would still open this farmer's account).
       if (mobileChanged && f.userId)
         await tx.appAccount.deleteMany({ where: { app: 'FARMER', userId: f.userId, NOT: { mobile: data.mobile as string } } });

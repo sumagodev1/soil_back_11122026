@@ -393,6 +393,13 @@ export const SCT_ROLES = [
 ];
 
 /** Fixed ids, so a re-run finds them even after an administrator renames them. */
+/**
+ * Menu items the SCT seed used to create and that were taken out of the sidebar: the seed moves them to
+ * Deleted (restorable under Access Control → Menus) when it finds them.
+ *  - Masters → Other Villages (/masters/other-villages), removed 2026-12-14 at SCT's request.
+ */
+export const SCT_REMOVED_MENU_IDS = ['5c700000-0000-4000-8000-00000000000b'];
+
 export const SCT_MENUS: SctMenu[] = [
   {
     id: '5c700000-0000-4000-8000-000000000001',
@@ -445,15 +452,6 @@ export const SCT_MENUS: SctMenu[] = [
         icon: 'house',
         route: '/masters/villages',
         sortOrder: 5,
-        moduleCode: 'locations',
-        permissions: ['locations:list'],
-      },
-      {
-        id: '5c700000-0000-4000-8000-00000000000b',
-        title: 'Other Villages',
-        icon: 'map-pin-plus',
-        route: '/masters/other-villages',
-        sortOrder: 1,
         moduleCode: 'locations',
         permissions: ['locations:list'],
       },
@@ -1157,6 +1155,7 @@ export async function seedSct(prisma: PrismaClient) {
         }
       };
       await seedMenus(SCT_MENUS, null);
+      await tx.menu.updateMany({ where: { id: { in: SCT_REMOVED_MENU_IDS }, deletedAt: null }, data: { deletedAt: new Date() } });
 
       for (const r of SCT_ROLES) {
         const exists = await tx.role.findFirst({ where: { OR: [{ code: r.code }, { name: r.name }] }, select: { id: true } });

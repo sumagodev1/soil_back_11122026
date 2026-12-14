@@ -512,6 +512,13 @@ const schemas: Record<string, Json> = {
   ),
   ProfileOption: obj({ id: uuid, code: str, name: str }, ['id', 'code']),
   LinkableUser: obj({ id: uuid, username: str, email: str, name: str }),
+  ProfileUserLink: obj({
+    userId: uuid,
+    kind: { type: 'string', enum: ['officer', 'distributor', 'farmer'] },
+    id: uuid,
+    code: str,
+    name: str,
+  }),
   Officer: obj(
     {
       id: uuid,

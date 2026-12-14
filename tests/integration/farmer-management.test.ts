@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { api, bearer, createUser, P, prisma, superAdmin, uid, type Session } from '../helpers/api';
 import { capturePushes, device } from '../helpers/push';
+import { notify } from '../../src/modules/notifications/notifications.engine';
 
 /** Step 13: Farmer Management (Admin Panel §6.1–6.2): record, Unassigned queue, reassignment, activity, notes, videos, documents. */
 
@@ -202,6 +203,43 @@ describe('Farmer Management: list filters, record fields and the farmer rules', 
     expect(await live()).toBe(1);
     expect((await call('put', `/farmers/${f.id}`, { mobile: mobile() })).status).toBe(200);
     expect(await live()).toBe(0);
+  });
+
+  it('ending the sessions also ends the app sessions and stops push to the old phone', async () => {
+    const u = await roleUser('FARMER');
+    const f = await farmer(p.village.id);
+    expect((await call('put', `/farmers/${f.id}/user`, { userId: u.userId })).status).toBe(200);
+    const phone = async () => {
+      const familyId = randomUUID();
+      await prisma.appSession.create({ data: { familyId, userId: u.userId, app: 'FARMER', deviceId: `dev-${familyId}` } });
+      await device(u.userId, 'FARMER', { sessionFamilyId: familyId });
+      return familyId;
+    };
+    const endOf = (familyId: string) =>
+      prisma.appSession.findUniqueOrThrow({ where: { familyId }, select: { endedAt: true, endReason: true } });
+    const tokens = () => prisma.deviceToken.count({ where: { userId: u.userId } });
+
+    const suspended = await phone();
+    await device(u.userId); // a token without a session row
+    expect(await tokens()).toBe(2);
+    expect((await call('patch', `/farmers/${f.id}/status`, { status: 'SUSPENDED', reason: 'Fraud check' })).status).toBe(200);
+    expect(await tokens()).toBe(0);
+    expect(await endOf(suspended)).toMatchObject({ endedAt: expect.any(Date), endReason: 'INACTIVE' });
+
+    const cap = capturePushes();
+    try {
+      await notify({ template: 'BIRTHDAY_FARMER', userIds: [u.userId], vars: { name: 'A' } });
+      await cap.settle();
+      expect(cap.users()).toEqual([]);
+    } finally {
+      cap.restore();
+    }
+
+    expect((await call('patch', `/farmers/${f.id}/status`, { status: 'ACTIVE' })).status).toBe(200);
+    const changed = await phone();
+    expect((await call('put', `/farmers/${f.id}`, { mobile: mobile() })).status).toBe(200);
+    expect(await tokens()).toBe(0);
+    expect(await endOf(changed)).toMatchObject({ endedAt: expect.any(Date), endReason: 'MOBILE_CHANGED' });
   });
 });
 

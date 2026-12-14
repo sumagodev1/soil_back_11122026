@@ -331,7 +331,7 @@ export const farmersService = {
         { source: 'EDIT', changedById: access.userId },
       );
       // A new mobile number signs the farmer out everywhere.
-      const sessionsEnded = mobileChanged ? await endSessions(f.userId, tx) : 0;
+      const sessionsEnded = mobileChanged ? await endSessions(f.userId, tx, 'MOBILE_CHANGED') : 0;
       // Q82 / Q158: the farmer-app login row of the old number goes too, so the old number (a recycled SIM) no longer
       // opens this farmer's account. The next login on the new number finds the farmer by mobile and records it again.
       if (mobileChanged && f.userId)

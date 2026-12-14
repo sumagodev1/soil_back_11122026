@@ -395,7 +395,7 @@ export const distributorsService = {
             { source: 'DISTRIBUTOR_FORM', actorId: access.userId, client },
           );
         // A new mobile number ends the sessions of the old one (Admin Panel §8.2).
-        if (mobileChanged) await endSessions(d.userId, tx);
+        if (mobileChanged) await endSessions(d.userId, tx, 'MOBILE_CHANGED');
         await auditService.log(
           {
             actorId: access.userId,

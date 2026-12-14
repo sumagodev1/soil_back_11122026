@@ -43,8 +43,9 @@ import { myReportsQuery, submitReportSchema } from '../modules/weekly-reports/we
 import type { RouteDoc } from './apiRoutes';
 
 /** Step 18a app APIs (step 18b adds Farmer app visits, Distributor app visits / visit requests and Officer app O4–O9): Distributor app tasks (D10.1–D10.3) and the Officer app (O2.1–O2.6, O3.1, task options). */
-const DIST_APP =
-  'Distributor app: the user must hold the DISTRIBUTOR role and be linked to a live distributor profile (account not suspended / deactivated, login on), otherwise 403. Profile approval is not required. Own task copies only (404 otherwise). Never a farmer on a task.';
+const DIST_BASE =
+  'Distributor app: the user must hold the DISTRIBUTOR role and be linked to a live distributor profile (account not suspended / deactivated, login on), otherwise 403.';
+const DIST_APP = `${DIST_BASE} Profile approval is not required. Own task copies only (404 otherwise). Never a farmer on a task.`;
 const OFFICER_APP =
   'Officer app (role OFFICER, no permission key): the caller must be linked to a live officer profile that is ACTIVE with login on (403 "This API is for officers only" / "No officer profile is linked to your account" / "Your officer account is <status>" / "Login is turned off for your officer account"). Own tasks only (404 otherwise).';
 const IDEMPOTENT =
@@ -75,7 +76,7 @@ const photoExample = {
 // ── Step 18b: visits, visit requests, enquiries, critical farmers, distributors, weekly reports, announcements ──
 const FARMER_APP =
   'Farmer app: the user must hold the FARMER role and be linked to a live farmer profile (403 otherwise). Own visits only (404 otherwise).';
-const DIST_APP_18B = `${DIST_APP} Visit screens (except linkable visits) need an approved profile.`;
+const DIST_APP_18B = `${DIST_BASE} Approved profiles only (403 PROFILE_NOT_APPROVED, details[0] = { field: "profileStatus", message: <verification status> }). Own records only.`;
 const OFFICER_APP_18B =
   'Officer app (role OFFICER): live ACTIVE officer profile with login on (403 otherwise). Own records only (404); a farmer or distributor who moved to another officer → 403 NOT_ASSIGNED "This record is no longer assigned to you.".';
 const VISIT_PHOTOS =
@@ -100,7 +101,7 @@ const fieldOpsAppRoutes: RouteDoc[] = [
     path: '/farmer/visits',
     tag: 'Farmer App',
     summary: 'Schedule a free farm visit by my distributor',
-    description: `${FARMER_APP} ${IDEMPOTENT} visitDate tomorrow or later (within the booking window); one SCHEDULED visit at a time (409); a selected distributor is required. The distributor is notified (FARMER_VISIT_REQUEST).`,
+    description: `${FARMER_APP} ${IDEMPOTENT} visitDate from today up to Settings → visits.farmerMaxDaysAhead days ahead (otherwise 422 body.visitDate "Choose a date from today up to N days ahead."); one SCHEDULED visit at a time (409); a selected distributor is required. The distributor is notified (FARMER_VISIT_REQUEST).`,
     auth: 'bearer',
     body: scheduleVisitSchema,
     status: 201,
@@ -134,7 +135,7 @@ const fieldOpsAppRoutes: RouteDoc[] = [
     path: '/farmer/visits/{id}/done',
     tag: 'Farmer App',
     summary: 'Mark Visit Done (on or after the visit date)',
-    description: `${FARMER_APP} remark ≤ 300, photoFileKeys ≤ 3 FARM_VISIT_PHOTO uploads.`,
+    description: `${FARMER_APP} remark ≤ 200, photoFileKeys ≤ 3 VISIT_DONE_PHOTO uploads of the caller (from C14 POST /common/uploads/presign). Allowed on or after the visit date (409 before it).`,
     auth: 'bearer',
     body: farmerDoneSchema,
     response: 'FarmerAppVisitDone',
@@ -585,7 +586,7 @@ export const fieldAppApiRoutes: RouteDoc[] = [
     path: '/distributor/tasks/{taskId}/report',
     tag: 'Distributor App',
     summary: 'Submit the completion report',
-    description: `${DIST_APP} ${IDEMPOTENT} completionRemarks 10–500; photo required when the task needs one ("Take a photo of the work to submit this report."). ${LIVE_PHOTO} farmVisitId: farm visits come with step 18b, so any value is refused for now ("Choose one of your farm visits for this task."). Cancelled → 409 "This task was cancelled by Admin."; already completed → 409 "This task is already completed.". After the due time → COMPLETED_LATE. Administrators who can list and open the task are notified.`,
+    description: `${DIST_APP} ${IDEMPOTENT} completionRemarks 10–500; photo required when the task needs one ("Take a photo of the work to submit this report."). ${LIVE_PHOTO} farmVisitId optional: one of the caller's own farm visits made after the task copy was created and not linked to another report (see GET /distributor/farm-visits/linkable); any other value → 422 body.farmVisitId "Choose one of your farm visits for this task.". Cancelled → 409 "This task was cancelled by Admin."; already completed → 409 "This task is already completed.". After the due time → COMPLETED_LATE. Administrators who can list and open the task are notified.`,
     auth: 'bearer',
     body: taskReportSchema,
     response: 'DistributorTaskSubmitResult',

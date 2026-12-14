@@ -46,6 +46,7 @@ import {
 } from '../modules/officers/officers.validator';
 import { searchOnlyQuery } from '../modules/profiles/profiles.controller';
 import { linkUserSchema, statusSchema } from '../modules/profiles/profiles.shared';
+import { userLinksQuery } from '../modules/profiles/profiles.routes';
 import {
   createMasterValueSchema,
   listMasterValuesQuery,
@@ -681,6 +682,18 @@ export const sctApiRoutes: RouteDoc[] = [
     permissions: ['officers:edit'],
     body: deactivateSchema,
     response: 'Officer',
+  },
+  {
+    method: 'get',
+    path: '/profiles/user-links',
+    tag: 'Profiles',
+    summary: 'Officer / Distributor / Farmer profiles linked to these RBAC users',
+    description:
+      'For the Users page: `userIds` is a comma-separated list of 1–100 user ids. One entry per live (not deleted) profile linked to one of them; users without a profile are left out. `name`: first + last name (officers, farmers) or business name (distributors).',
+    auth: 'bearer',
+    permissions: ['users:list'],
+    query: userLinksQuery,
+    response: 'ProfileUserLink[]!',
   },
   // Farmers: single records answer FarmerDetail (step 13); the list answers Farmer items (with isNew).
   ...profileRoutes(

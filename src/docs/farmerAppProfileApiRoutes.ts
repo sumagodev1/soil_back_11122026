@@ -23,7 +23,7 @@ const TAG = 'Farmer App';
 const FARMER_APP =
   'Farmer app: the user must hold the FARMER role and be linked to a live, ACTIVE farmer profile with login on (403 otherwise).';
 const FILES =
-  'fileKeys come from POST /uploads/presign (C14) of the caller; each bad key gives 422 `body.fileKeys.<i>` ("This file was not found among your uploads." / "This file has not finished uploading." / "This file is already used." / "This file was uploaded for another purpose.").';
+  'fileKeys come from C14 POST /common/uploads/presign of the caller; each bad key gives 422 `body.fileKeys.<i>` ("This file was not found among your uploads." / "This file has not finished uploading." / "This file is already used." / "This file was uploaded for another purpose.").';
 const LINKS =
   'farmId / plantationId (optional) must be your own live farm / plantation (422 "Choose one of your farms." / "Choose one of your plantations." / "This plantation is not on the selected farm."); a plantation alone also stores its farm.';
 const HIDE =

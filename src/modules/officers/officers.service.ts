@@ -278,7 +278,7 @@ export const officersService = {
       await tx.officerProfile.update({ where: { id }, data: { ...fields, updatedById: access.userId } });
       if (input.photoKey && input.photoKey !== o.photoKey)
         await filesService.attach(access, [input.photoKey], ['OFFICER_PHOTO'], { type: ENTITY, id }, tx);
-      if (mobileChanged) await endSessions(o.userId, tx);
+      if (mobileChanged) await endSessions(o.userId, tx, 'MOBILE_CHANGED');
       if (areasChanged) {
         await tx.officerArea.deleteMany({ where: { officerId: id } });
         await tx.officerArea.createMany({ data: districtIds!.map((locationId) => ({ officerId: id, locationId })) });
