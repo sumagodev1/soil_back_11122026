@@ -464,7 +464,7 @@ async function event(
 }
 
 /** Admins who can list AND open orders of a buyer created by `ownerId` (+ Super Admins). */
-const orderAdmins = (db: Db, ownerId: string | null) => recipients(['orders:list', 'orders:view'], db, { ownerId });
+export const orderAdmins = (db: Db, ownerId: string | null) => recipients(['orders:list', 'orders:view'], db, { ownerId });
 
 /** The submit response (also for an idempotent repeat). */
 function submitResult(o: { id: string; orderNo: string | null; status: OrderStatus; totalAmount: Prisma.Decimal }, warnings: string[]) {
@@ -874,7 +874,7 @@ export const commerceEngine = {
             },
           });
           const company = await companyBlock(tx);
-          const { billNo, fy, seq } = await nextBillNo(tx, 'FSI', now);
+          const { billNo, fy, seq } = await nextBillNo(tx, 'FSI', sellerId, now);
           const document: InvoiceDocument = {
             type: 'FSI',
             title: TITLES.FSI,
@@ -993,7 +993,7 @@ export const commerceEngine = {
           });
           const old = inv.document as unknown as InvoiceDocument;
           const company = await companyBlock(tx);
-          const { billNo, fy, seq } = await nextBillNo(tx, inv.type, now);
+          const { billNo, fy, seq } = await nextBillNo(tx, inv.type, inv.sellerId, now);
           const party = async (id: string | null) =>
             id ? distributorParty(await tx.distributorProfile.findUniqueOrThrow({ where: { id }, select: partySelect })) : null;
           const doc: InvoiceDocument = {
@@ -1167,7 +1167,7 @@ async function issuePoi(
   ]);
   const parties = o.parties as unknown as OrderParties;
   const company: CompanyBlock = await companyBlock(tx);
-  const { billNo, fy, seq } = await nextBillNo(tx, 'POI', now);
+  const { billNo, fy, seq } = await nextBillNo(tx, 'POI', o.supplierId, now);
   const document: InvoiceDocument = {
     type: 'POI',
     title: TITLES.POI,

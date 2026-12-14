@@ -78,8 +78,8 @@ async function listWhere(access: AccessContext, key: string, q: DealerEnquiriesQ
 }
 const order = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.DealerEnquiryOrderByWithRelationInput[] =>
   q.sortBy === 'statusChangedAt'
-    ? [{ statusChangedAt: q.sortOrder }, { id: 'asc' }]
-    : [{ submittedAt: q.sortOrder }, { enquiryNo: q.sortOrder }, { id: 'asc' }];
+    ? [{ statusChangedAt: q.sortOrder }, { id: 'desc' }]
+    : [{ submittedAt: q.sortOrder }, { enquiryNo: q.sortOrder }, { id: 'desc' }];
 
 async function findScoped(access: AccessContext, key: string, id: string) {
   const scope = scopeWhere(access, key);

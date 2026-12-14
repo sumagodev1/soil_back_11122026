@@ -19,6 +19,12 @@ export interface SettingDef {
   hint?: string;
   /** Default not given in the PRDs. */
   assumed?: boolean;
+  /**
+   * Kept out of the generic Settings list and PUT /settings/:key (422): the value is managed by its own screen,
+   * named in `managedIn`, so it is never edited from two places.
+   */
+  hidden?: boolean;
+  managedIn?: string;
 }
 
 const int = (
@@ -72,6 +78,9 @@ const appVersions = (app: string, label: string): SettingDef[] => [
   text(`app.${app}.minVersion`, 'App', `${label} app: minimum version`, '', 20, { hint: 'e.g. 1.2.0. Older apps must update.' }),
   text(`app.${app}.latestVersion`, 'App', `${label} app: latest version`, '', 20),
   bool(`app.${app}.forceUpdate`, 'App', `${label} app: force update`, false),
+  // Farmer App API C1 (app-config storeUrl): empty → null until SCT gives the store links.
+  text(`app.${app}.androidStoreUrl`, 'App', `${label} app: Play Store URL`, '', 300, { assumed: true }),
+  text(`app.${app}.iosStoreUrl`, 'App', `${label} app: App Store URL`, '', 300, { assumed: true }),
 ];
 
 export const SETTINGS: SettingDef[] = [
@@ -102,6 +111,7 @@ export const SETTINGS: SettingDef[] = [
   bool('eduFarmer.disableForwardSeek', 'Farmer education', 'Disable forward seek in mandatory videos', true, { assumed: true }),
   int('eduFarmer.articleMinReadSeconds', 'Farmer education', 'Article minimum reading time', 30, 0, 600, 'seconds', { hint: '0 = off' }),
   int('eduFarmer.reminderDays', 'Farmer education', 'Reminder every', 2, 1, 30, 'days', { assumed: true }),
+  time('eduFarmer.reminderTime', 'Farmer education', 'Pending-content reminder time', '10:00', { assumed: true }),
   // Distributor learning
   int('eduDistributor.completionPercent', 'Distributor learning', 'Video counts as watched at', 95, 50, 100, '%'),
   int('eduDistributor.readingWpm', 'Distributor learning', 'Reading speed', 200, 50, 600, 'words / minute'),
@@ -110,11 +120,30 @@ export const SETTINGS: SettingDef[] = [
   time('schedule.reminderTime', 'Crop schedule', 'Daily reminder time', '07:00'),
   bool('schedule.allowEarlyCompletion', 'Crop schedule', 'Allow early completion', false),
   bool('schedule.allowLateSubmission', 'Crop schedule', 'Allow late submission', false),
+  bool('schedule.showOfficerPhone', 'Crop schedule', 'Show Officer phone on activity details', true, { assumed: true }),
   // Farmer registration and farms
   int('farmer.minAge', 'Farmer registration', 'Minimum age', 18, 10, 100, 'years'),
   text('farmer.defaultStateId', 'Farmer registration', 'Default State (location id)', '', 36, { hint: 'Leave empty for none.' }),
   int('farmer.newBadgeDays', 'Farmer registration', 'Show "New" badge for', 7, 0, 90, 'days'),
-  int('farms.maxPerFarmer', 'Farmer registration', 'Max farms per farmer', 10, 1, 100),
+  int('farms.maxPerFarmer', 'Farmer registration', 'Max farms per farmer (0 = no limit)', 0, 0, 100),
+  // Farmer App API (F1.1 / F2.1 officer contact, F2.19 / F2.20 account deletion)
+  bool('farmer.showOfficerContact', 'Farmer registration', "Show the Officer's contact number to farmers", false, {
+    assumed: true,
+    hint: 'Farmer App F1.1 / F2.1 officialContact (§30 G6)',
+  }),
+  bool('farmer.accountDeletionEnabled', 'Farmer registration', 'Farmers can delete their account in the app', false, {
+    assumed: true,
+    hint: 'F51 Delete Account; turn on only after SCT approves the deletion process',
+  }),
+  bool('farmer.selfMobileChange', 'Farmer registration', 'Farmers can change their own mobile number', false, {
+    hint: 'Farmer App F2.8 / F2.9; off = only an Admin changes it (Farmers → Edit)',
+  }),
+  int('farmer.deletionGraceDays', 'Farmer registration', 'Anonymise deleted farmer accounts after', 30, 0, 365, 'days', {
+    assumed: true,
+    hint: '0 = at the next daily run',
+  }),
+  // Product calculator (Farmer App F7.5; also C1 settings.calculatorMaxQty)
+  int('calculator.maxQty', 'Product calculator', 'Calculator: maximum quantity per row', 9999, 1, 99999, 'units'),
   // Weather
   int('weather.cacheMinutes', 'Weather', 'Cache weather for', 30, 5, 1440, 'minutes'),
   int('weather.refreshThresholdMinutes', 'Weather', 'Refresh threshold', 10, 1, 120, 'minutes'),
@@ -159,9 +188,17 @@ export const SETTINGS: SettingDef[] = [
   // Area alerts
   int('areaAlerts.crossAreaWindowDays', 'Area alerts', 'Cross-area sales window', 30, 1, 365, 'days'),
   // Billing
-  text('billing.poiPrefix', 'Billing', 'Product Order Invoice prefix', 'POI', 10, { hint: 'Number format POI/FY/000001' }),
-  text('billing.fsiPrefix', 'Billing', 'Farmer Sales Invoice prefix', 'FSI', 10, { hint: 'Number format FSI/FY/000001' }),
+  text('billing.poiPrefix', 'Billing', 'Product Order Invoice prefix', 'POI', 10, {
+    hint: 'Number format POI/<seller code>/FY/000001: one series per seller (Distributor code, or SCT for the Main Company)',
+  }),
+  text('billing.fsiPrefix', 'Billing', 'Farmer Sales Invoice prefix', 'FSI', 10, {
+    hint: 'Number format FSI/<seller code>/FY/000001: one series per selling Distributor',
+  }),
   bool('billing.resetEachFinancialYear', 'Billing', 'Restart numbering each financial year', true),
+  // Orders (Q194 / Q79)
+  int('orders.supplierReminderDays', 'Orders', 'Remind supplier about unanswered orders after', 2, 0, 60, 'days', {
+    hint: 'Daily reminder to the supplier Distributor (or SCT Admins for Main Company orders) while an order stays Submitted. 0 = off',
+  }),
   text('invoice.signatory', 'Billing', 'Authorised signatory (invoices)', '', 100, { assumed: true }),
   text('invoice.terms', 'Billing', 'Invoice terms & conditions', '', 1000, { assumed: true }),
   // Products
@@ -211,6 +248,15 @@ export const SETTINGS: SettingDef[] = [
       { value: 'last_30_days', label: 'Last 30 days' },
     ],
   },
+  // Officer App O4.5 / O4.6 (Admin Panel A19 "Farmer field-level permissions"): no fixed default list.
+  // Managed in Masters → Officer Field Permissions (/officer-field-permissions), hidden from the generic list.
+  text('officer.farmerEditableFields', 'Officer', 'Farmer fields Officers may edit', '', 500, {
+    hidden: true,
+    managedIn: 'Masters → Officer Field Permissions',
+    hint:
+      'Comma-separated field keys: firstName, lastName, mobile, dateOfBirth, address, farmAddress, farmLocation, ' +
+      'whatsappConfirmed, language, farmName, landArea, landUnitId, cropIds. Empty = none (all read-only).',
+  }),
   // Ranking
   int('ranking.newVisitGapMinutes', 'Ranking', 'New visit after a gap of', 30, 1, 1440, 'minutes', {
     hint: 'A visit starts when the app is opened or returns after this gap (the app applies it)',

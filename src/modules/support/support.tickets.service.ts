@@ -85,7 +85,7 @@ async function listWhere(
 const orderBy = (sortBy: TicketsQuery['sortBy'], sortOrder: 'asc' | 'desc'): Prisma.SupportTicketOrderByWithRelationInput[] => [
   { [sortBy]: sortOrder },
   { createdAt: sortOrder },
-  { id: 'asc' },
+  { id: 'desc' },
 ];
 
 /**

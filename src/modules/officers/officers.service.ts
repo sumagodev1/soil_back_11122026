@@ -169,7 +169,7 @@ export const officersService = {
     };
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
-      prisma.officerProfile.findMany({ where, include, orderBy: { [q.sortBy]: q.sortOrder }, skip, take }),
+      prisma.officerProfile.findMany({ where, include, orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }], skip, take }),
       prisma.officerProfile.count({ where }),
     ]);
     const users = await linkedUsers(rows.map((r) => r.userId));

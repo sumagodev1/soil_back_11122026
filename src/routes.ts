@@ -17,6 +17,15 @@ import { distributorAppRouter } from './modules/distributor-app/distributor-app.
 import { distributorQueriesRouter } from './modules/distributor-queries/distributor-queries.routes';
 import { farmersRouter } from './modules/farmers/farmers.routes';
 import { farmerAppRouter } from './modules/farmer-app/farmer-app.routes';
+// Farmer App API (auth, common, profile, education/dashboard, farm, content).
+import { appAuthRouter, appDeviceRouter, farmerAccountRouter } from './modules/app-auth/app-auth.routes';
+import { commonAppRouter, legalPagesRouter } from './modules/common-app/common-app.routes';
+import { forceUpdateGuard } from './modules/common-app/force-update';
+import { farmerProfileRouter } from './modules/farmer-app/profile.routes';
+import { farmerEducationRouter } from './modules/farmer-app/education.routes';
+import { farmerDashboardRouter } from './modules/farmer-app/dashboard.routes';
+import { farmExtraRouter } from './modules/farmer-app/farm-extra.routes';
+import { farmerContentRouter } from './modules/farmer-app/content-app.routes';
 import { plantationsRouter, scheduleAlertsRouter, scheduleMonitoringRouter } from './modules/schedules/schedules.routes';
 import { supportTicketsRouter, supportTicketTypesRouter } from './modules/support/support.routes';
 import { mastersRouter } from './modules/masters/masters.routes';
@@ -29,6 +38,7 @@ import {
   paymentsRouter,
 } from './modules/commerce/commerce.routes';
 import { settingsRouter } from './modules/settings/settings.routes';
+import { officerFieldPermissionsRouter } from './modules/officer-field-permissions/officer-field-permissions.routes';
 import { locationsRouter } from './modules/locations/locations.routes';
 import { otherVillagesRouter } from './modules/other-villages/other-villages.routes';
 import { filesRouter } from './modules/files/files.routes';
@@ -82,6 +92,13 @@ if (apiDocsEnabled) {
   });
 }
 
+// Farmer App API §5.5: 426 FORCE_UPDATE when X-App-Version is below the app's minimum version (mobile-app paths only;
+// C1 /common/app-config is exempt). Before every router mounted on these paths.
+apiRouter.use(['/auth/otp', '/auth/token/refresh', '/common', '/farmer', '/distributor', '/officer'], forceUpdateGuard);
+
+// Farmer App API A1–A5 (OTP login, app refresh, app logout): before authRouter; only its own paths, POST /auth/logout
+// with a JSON refreshToken (anything else falls through to the admin handler unchanged).
+apiRouter.use('/auth', appAuthRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/me', meRouter);
 apiRouter.use('/users', usersRouter);
@@ -113,7 +130,16 @@ apiRouter.use('/profile-verifications', profileVerificationsRouter);
 apiRouter.use('/profile-change-requests', profileChangeRequestsRouter);
 apiRouter.use('/distributor', distributorAppRouter);
 apiRouter.use('/farmers', farmersRouter);
+// Farmer App API. Order matters: registration (no farmer profile yet) and the per-route-guarded routers come BEFORE
+// farmerAppRouter (whose router-level authenticate + ownFarmer runs for every /farmer/* request); profile and
+// content come AFTER it and rely on the farmer it resolved.
+apiRouter.use('/farmer', farmerAccountRouter);
+apiRouter.use('/farmer/education', farmerEducationRouter);
+apiRouter.use('/farmer', farmerDashboardRouter);
+apiRouter.use('/farmer', farmExtraRouter);
 apiRouter.use('/farmer', farmerAppRouter);
+apiRouter.use('/farmer', farmerProfileRouter);
+apiRouter.use('/farmer', farmerContentRouter);
 apiRouter.use('/schedule-monitoring', scheduleMonitoringRouter);
 apiRouter.use('/schedule-alerts', scheduleAlertsRouter);
 apiRouter.use('/plantations', plantationsRouter);
@@ -152,3 +178,8 @@ apiRouter.use('/farmer-ranking', farmerRankingRouter);
 apiRouter.use('/reports', reportsRouter);
 apiRouter.use('/masters', mastersRouter);
 apiRouter.use('/settings', settingsRouter);
+apiRouter.use('/officer-field-permissions', officerFieldPermissionsRouter);
+// Farmer App API: Common APIs (C1–C21) for the three mobile apps; A6 device token first (bearer only, no app guard).
+apiRouter.use('/common', appDeviceRouter);
+apiRouter.use('/common', commonAppRouter);
+apiRouter.use('/legal-pages', legalPagesRouter);

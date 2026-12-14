@@ -35,7 +35,7 @@ const OWN_TICKETS =
 const OWN_QUERIES =
   'OWN scope: only queries of distributors you created (403 / filtered otherwise). Deleted distributors are left out (404).';
 const FILTERS =
-  'search: ticket no, subject, farmer name / mobile / code. status: comma list (default OPEN,IN_PROGRESS,RESOLVED). requestType, typeId, route, assigneeId (a user id, "me" or "none"), officerId (the Officer it was routed to), repeated (true / false), farmerId, locationId (the farmer’s village or any location containing it), from / to (created IST date). sortBy createdAt | lastMessageAt (default), sortOrder (default desc).';
+  'search: ticket no, subject, farmer name / mobile / code. status: comma list (default OPEN,IN_PROGRESS,RESOLVED). requestType, typeId, route, assigneeId (a user id, "me" or "none"), officerId (the Officer it was routed to), repeated (true / false), farmerId, locationId (the farmer’s village or any location containing it), from / to (created IST date). sortBy createdAt (default: newest first) | lastMessageAt, sortOrder (default desc).';
 const STALE =
   'expectedUpdatedAt (the ticket updatedAt when it was opened): 409 "This ticket was changed by someone else. Reload it and try again." when it changed since.';
 const ID = '00000000-0000-4000-8000-000000000000';
@@ -334,7 +334,7 @@ export const supportApiRoutes: RouteDoc[] = [
     path: '/distributor-queries',
     tag: 'Support',
     summary: 'Distributor queries with filters',
-    description: `search: query no, subject, distributor business / owner name, code, mobile. status: comma list (default OPEN,REPLIED). categoryId, distributorId, from / to (created IST date). sortBy createdAt | lastMessageAt (default), sortOrder (default desc). ${OWN_QUERIES}`,
+    description: `search: query no, subject, distributor business / owner name, code, mobile. status: comma list (default OPEN,REPLIED). categoryId, distributorId, from / to (created IST date). sortBy createdAt (default: newest first) | lastMessageAt, sortOrder (default desc). ${OWN_QUERIES}`,
     auth: 'bearer',
     permissions: ['distributor_queries:list'],
     query: queriesQuery,

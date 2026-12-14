@@ -1,6 +1,14 @@
 import { commerceApiRoutes } from './commerceApiRoutes';
 import { distributorCommerceApiRoutes } from './distributorCommerceApiRoutes';
+import { appAuthApiRoutes } from './farmerAppAuthApiRoutes';
+import { commonAppApiRoutes } from './farmerAppCommonApiRoutes';
+import { farmerProfileApiRoutes } from './farmerAppProfileApiRoutes';
+import { farmerHomeApiRoutes } from './farmerAppEducationApiRoutes';
+import { farmExtraApiRoutes } from './farmerAppFarmApiRoutes';
+import { farmerContentApiRoutes } from './farmerAppContentApiRoutes';
+import { farmerInvoicesApiRoutes } from './farmerAppInvoicesApiRoutes';
 import {
+  createLocationPathSchema,
   createLocationSchema,
   listLocationsQuery,
   locationOptionsQuery,
@@ -94,6 +102,13 @@ import {
 } from '../modules/content/content.validator';
 import type { RouteDoc } from './apiRoutes';
 import { distributorProfileApiRoutes } from './distributorProfileApiRoutes';
+import { distributorNetworkApiRoutes } from './distributorAppNetworkApiRoutes';
+import { distributorAuthApiRoutes } from './distributorAppAuthApiRoutes';
+import { distributorLearningApiRoutes } from './distributorAppLearningApiRoutes';
+import { distributorFarmersApiRoutes } from './distributorAppFarmersApiRoutes';
+import { officerAuthApiRoutes } from './officerAppAuthApiRoutes';
+import { officerFarmersApiRoutes } from './officerAppFarmersApiRoutes';
+import { officerFieldPermissionsApiRoutes } from './officerFieldPermissionsApiRoutes';
 import { farmerManagementApiRoutes } from './farmerManagementApiRoutes';
 import { scheduleApiRoutes } from './scheduleApiRoutes';
 import { supportApiRoutes } from './supportApiRoutes';
@@ -247,7 +262,7 @@ export const sctApiRoutes: RouteDoc[] = [
     tag: 'Locations',
     summary: 'List locations',
     description:
-      '`parentId` = children of that location, `parentId=root` = States. `ancestorId` = every location below that one at any depth (e.g. the Districts of a State, whether under a Division or not); combines with `level`, `status`, `search`, `deleted`, paging and sort; an unknown or malformed id gives an empty list. Each row carries `path` (ancestors `{ id, name, level }`, State first, excluding the row). `deleted=true` needs locations:delete.',
+      '`parentId` = children of that location, `parentId=root` = States. `ancestorId` = every location below that one at any depth (e.g. the Districts of a State, whether under a Division or not); combines with `level`, `status`, `search`, `deleted`, paging and sort; an unknown or malformed id gives an empty list. Each row carries `path` (ancestors `{ id, name, level }`, State first, excluding the row). `deleted=true` needs locations:delete. Default order: newest first (sortBy createdAt, sortOrder desc); sortBy name | code also allowed.',
     auth: 'bearer',
     permissions: ['locations:list'],
     query: listLocationsQuery,
@@ -406,6 +421,7 @@ export const sctApiRoutes: RouteDoc[] = [
     path: '/designations',
     tag: 'Designations',
     summary: 'List designations',
+    description: 'sort=order (default): by sort order, then name (pickers). sort=newest: newest first (the admin table).',
     auth: 'bearer',
     permissions: ['designations:list'],
     query: listDesignationsQuery,
@@ -694,6 +710,14 @@ export const sctApiRoutes: RouteDoc[] = [
   ...fieldOpsApiRoutes,
   ...monitoringApiRoutes,
   ...reportsApiRoutes,
+  // Farmer App API (auth, common, profile, education/dashboard/weather, farm, content).
+  ...appAuthApiRoutes,
+  ...commonAppApiRoutes,
+  ...farmerProfileApiRoutes,
+  ...farmerHomeApiRoutes,
+  ...farmExtraApiRoutes,
+  ...farmerContentApiRoutes,
+  ...farmerInvoicesApiRoutes,
 
   // Master lists and settings (Admin Panel step 3)
   {
@@ -710,7 +734,8 @@ export const sctApiRoutes: RouteDoc[] = [
     path: '/masters/{type}',
     tag: 'Master Lists',
     summary: 'Values of one master list',
-    description: '`type` is a list code from `GET /masters`, e.g. `season`, `land_unit`.',
+    description:
+      '`type` is a list code from `GET /masters`, e.g. `season`, `land_unit`. sort=order (default): by sort order, then name (dropdowns). sort=newest: newest first (the admin table).',
     auth: 'bearer',
     permissions: ['masters:list'],
     query: listMasterValuesQuery,
@@ -754,6 +779,7 @@ export const sctApiRoutes: RouteDoc[] = [
     path: '/settings',
     tag: 'Settings',
     summary: 'All settings with their value, default and allowed range',
+    description: 'Settings managed by their own screen are left out (officer.farmerEditableFields → GET / PUT /officer-field-permissions).',
     auth: 'bearer',
     permissions: ['settings:view'],
     response: 'Setting[]!',
@@ -764,7 +790,7 @@ export const sctApiRoutes: RouteDoc[] = [
     tag: 'Settings',
     summary: 'Change a setting',
     description:
-      'The value is checked against the setting type and range. Setting it back to the default removes the change. Audited with the reason.',
+      'The value is checked against the setting type and range. Setting it back to the default removes the change. Audited with the reason. A setting managed by its own screen → 422 "Managed in …" (officer.farmerEditableFields: "Managed in Masters → Officer Field Permissions").',
     auth: 'bearer',
     permissions: ['settings:edit'],
     body: updateSettingSchema,
@@ -805,10 +831,33 @@ export const sctApiRoutes: RouteDoc[] = [
     response: 'LocationImport',
   },
   {
+    method: 'post',
+    path: '/locations/path',
+    tag: 'Locations',
+    summary: 'Add one village with its whole path (by names)',
+    description:
+      'The 8 import-template columns as JSON, with the same rules as one import row: each level is matched by name (ignoring case) under the level above and created (active) when it does not exist; `division` empty = the District sits directly under the State. An inactive matched level, a bad LGD code or a half coordinate pair is a 422 on that field. The village already existing under the Taluka is a 409 on `body.village` (edit it with PUT /locations/{id}); an LGD code used by another village is a 409 on `body.villageCode`. One transaction; one LOCATION_CREATED audit entry per created place. Returns the village (with `path`) and which parent levels were created.',
+    auth: 'bearer',
+    permissions: ['locations:create'],
+    body: createLocationPathSchema,
+    status: 201,
+    response: 'LocationPathCreated',
+    example: {
+      state: 'Maharashtra',
+      division: 'Pune Division',
+      district: 'Pune',
+      taluka: 'Haveli',
+      village: 'Wagholi',
+      villageCode: '556677',
+      latitude: 18.5808,
+      longitude: 73.9787,
+    },
+  },
+  {
     method: 'get',
     path: '/other-villages',
     tag: 'Other Villages',
-    summary: 'Villages typed as "Other", for review',
+    summary: 'Villages typed as "Other", for review (newest first)',
     auth: 'bearer',
     permissions: ['locations:list'],
     query: listOtherVillagesQuery,
@@ -912,7 +961,7 @@ export const sctApiRoutes: RouteDoc[] = [
     method: 'get',
     path: '/notifications',
     tag: 'Notifications',
-    summary: 'Sent and scheduled admin messages with read counts',
+    summary: 'Sent and scheduled admin messages with read counts (newest first)',
     auth: 'bearer',
     permissions: ['notifications:list'],
     query: listCampaignsQuery,
@@ -1032,7 +1081,8 @@ export const sctApiRoutes: RouteDoc[] = [
     path: '/products',
     tag: 'Products',
     summary: 'List products with pack sizes and current prices',
-    description: '`pricing=incomplete`: an active pack misses a current price for some active tier (e.g. a tier added later).',
+    description:
+      'Default order: newest product first (sortBy createdAt, sortOrder desc); sortBy name | code | sortOrder also allowed. `pricing=incomplete`: an active pack misses a current price for some active tier (e.g. a tier added later).',
     auth: 'bearer',
     permissions: ['products:list'],
     query: listProductsQuery,
@@ -1178,6 +1228,7 @@ export const sctApiRoutes: RouteDoc[] = [
     path: '/crops',
     tag: 'Crops',
     summary: 'List crops with varieties and stages',
+    description: 'sort=order (default): by sort order, then name (pickers). sort=newest: newest first (the admin table).',
     auth: 'bearer',
     permissions: ['crops:list'],
     query: listCropsQuery,
@@ -1400,7 +1451,7 @@ export const sctApiRoutes: RouteDoc[] = [
     summary: 'List content of a section',
     auth: 'bearer',
     permissions: ['edu_farmer:list'],
-    description: KIND_NOTE,
+    description: `${KIND_NOTE} Default order: newest first (sortBy createdAt, sortOrder desc). sortBy=sequence&sortOrder=asc is the app order (pinned first).`,
     query: listContentQuery,
     response: 'ContentItem[]',
   },
@@ -1495,4 +1546,11 @@ export const sctApiRoutes: RouteDoc[] = [
 
   // Distributor business profile, Profile Verification and change requests (step 12).
   ...distributorProfileApiRoutes,
+  ...distributorNetworkApiRoutes,
+  ...distributorAuthApiRoutes,
+  ...distributorLearningApiRoutes,
+  ...distributorFarmersApiRoutes,
+  ...officerAuthApiRoutes,
+  ...officerFarmersApiRoutes,
+  ...officerFieldPermissionsApiRoutes,
 ];

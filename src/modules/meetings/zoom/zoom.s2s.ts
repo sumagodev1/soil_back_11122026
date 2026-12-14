@@ -5,6 +5,7 @@ export interface ZoomS2SOptions {
   accountId: string;
   clientId: string;
   clientSecret: string;
+  /** Meeting SDK app; both empty = no in-app join signature (joinSignature returns null). */
   sdkKey: string;
   sdkSecret: string;
   /** Default https://zoom.us (OAuth). */
@@ -123,8 +124,9 @@ export class ZoomS2SDriver implements ZoomDriver {
     if (!res.ok) throw new ZoomError(`Zoom refused to delete the meeting (${res.status})`, res.status);
   }
 
-  /** HS256 JWT for the Meeting SDK, participant role only (never role 1), valid for 2 hours. */
+  /** HS256 JWT for the Meeting SDK, participant role only (never role 1), valid for 2 hours; null without SDK keys. */
   joinSignature(meetingNumber: string) {
+    if (!this.opts.sdkKey || !this.opts.sdkSecret) return null;
     try {
       const iat = Math.floor(Date.now() / 1000) - 30;
       const exp = iat + 2 * 3600;

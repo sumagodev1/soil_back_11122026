@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { api, bearer, createUser, P, prisma, superAdmin, uid, type Session } from '../helpers/api';
+import { runCommerceJobs, sendUnansweredOrderReminders } from '../../src/modules/commerce/commerce.jobs';
+import { financialYear } from '../../src/modules/commerce/commerce.shared';
 import { TEST_ORIGIN } from '../setup/testEnv';
 
 /**
@@ -416,6 +418,19 @@ describe('Distributor app: placing orders', () => {
 });
 
 describe('Orders end to end', () => {
+  it('lists the newest order first by default on both tabs; sortOrder=asc reverses it', async () => {
+    const { mid } = await chain();
+    const o1 = await companyOrder(mid);
+    const o2 = await companyOrder(mid);
+    const ids = async (q: string) =>
+      (await get<Data[]>(`/orders?limit=100&buyerId=${mid.id}&${q}`))
+        .map((x) => x.id as string)
+        .filter((id) => id === o1.orderId || id === o2.orderId);
+    expect(await ids('tab=company')).toEqual([o2.orderId, o1.orderId]);
+    expect(await ids('tab=all')).toEqual([o2.orderId, o1.orderId]);
+    expect(await ids('tab=company&sortOrder=asc')).toEqual([o1.orderId, o2.orderId]);
+  });
+
   it('Company order: admins told, processed with orders:edit (POI generated), buyer told; documents and links', async () => {
     const { mid } = await chain();
     const admin = await superAdmin();
@@ -443,7 +458,8 @@ describe('Orders end to end', () => {
     expect(acc.status, JSON.stringify(acc.body)).toBe(200);
     expect(acc.body.data.status).toBe('INVOICED');
     const billNo = acc.body.data.invoice.billNo as string;
-    expect(billNo).toMatch(/^.+\/\d{4}-\d{2}\/\d{6}$/);
+    // Q65: Main Company orders have their own series (seller code SCT).
+    expect(billNo).toMatch(/^POI\/SCT\/\d{4}-\d{2}\/\d{6}$/);
     expect((await call('post', `/orders/${o.orderId}/accept`, {}, editor)).status).toBe(409);
     expect((await notes(mid.userId, 'ORDER_ACCEPTED')).some((n) => n.message.includes(o.orderNo) && n.message.includes(billNo))).toBe(true);
 
@@ -779,5 +795,151 @@ describe('Farmer sales, invoices and payments', () => {
     expect(doc.text).not.toContain('<script>alert(1)</script>');
     expect(doc.text).toContain('&lt;script&gt;');
     void e;
+  });
+});
+
+describe('Bill number series per seller (Q65)', () => {
+  it('POI / FSI numbers run per seller + type + FY: <TYPE>/<seller code>/<FY>/<seq>; reissue continues the series', async () => {
+    const e = await env();
+    const { top } = await chain();
+    const seller = await distributor('mid', top.id);
+    const buyer = await distributor('low', seller.id);
+    const fy = financialYear().label;
+    const items = [{ productId: e.single.id, quantity: 1 }];
+
+    // A Distributor's first POI starts its own series at 000001, whatever other sellers issued before.
+    const r = await submit(buyer, { type: 'DISTRIBUTOR', distributorId: seller.id }, items, 130);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const acc = await call('post', `/distributor/orders-received/${r.body.data.orderId}/accept`, undefined, seller.session);
+    expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+    expect(acc.body.data.invoice.billNo).toBe(`POI/${seller.code}/${fy}/000001`);
+
+    // FSI: a separate series of the same seller.
+    const f = await farmer(seller);
+    const sale = (n: number) =>
+      ok('/distributor/sales', { farmerId: f.id, items, expectedTotal: 200, payment: { mode: 'CASH' } }, seller.session, {
+        'Idempotency-Key': `q65-${n}-${uid()}`,
+      });
+    const s1 = await sale(1);
+    const s2 = await sale(2);
+    expect(s1.invoice.billNo).toBe(`FSI/${seller.code}/${fy}/000001`);
+    expect(s2.invoice.billNo).toBe(`FSI/${seller.code}/${fy}/000002`);
+    const stored = await prisma.invoice.findUniqueOrThrow({ where: { id: s2.invoice.invoiceId } });
+    expect(stored).toMatchObject({ fy, seq: 2, sellerId: seller.id });
+
+    // Another Distributor's series is independent.
+    const other = await distributor('mid', top.id);
+    const of = await farmer(other);
+    const os = await ok('/distributor/sales', { farmerId: of.id, items, expectedTotal: 200, payment: { mode: 'CASH' } }, other.session);
+    expect(os.invoice.billNo).toBe(`FSI/${other.code}/${fy}/000001`);
+
+    // Cancel & reissue takes the next number of the original seller's series.
+    const re = await call('post', `/invoices/${s1.invoice.invoiceId}/cancel-reissue`, { reason: 'Wrong farmer name on the invoice.' });
+    expect(re.status, JSON.stringify(re.body)).toBe(200);
+    expect(re.body.data.reissued.billNo).toBe(`FSI/${seller.code}/${fy}/000003`);
+
+    // Main Company POIs: seller code SCT.
+    const co = await companyOrder(seller, 1);
+    const coAcc = await call('post', `/orders/${co.orderId}/accept`, {});
+    expect(coAcc.status, JSON.stringify(coAcc.body)).toBe(200);
+    expect(coAcc.body.data.invoice.billNo).toMatch(new RegExp(`^POI/SCT/${fy}/\\d{6}$`));
+  });
+});
+
+describe('Unanswered order reminders (Q194 / Q79)', () => {
+  const DAY = 86_400_000;
+  const backdate = (orderId: string, days: number) =>
+    prisma.$executeRaw`UPDATE sct_orders SET submitted_at = ${new Date(Date.now() - days * DAY)} WHERE id = ${orderId}::uuid`;
+  const KEY = 'orders.supplierReminderDays';
+
+  it('reminds the supplier Distributor / admins once a day while an order stays Submitted past the setting', async () => {
+    const e = await env();
+    const { top } = await chain();
+    const supplier = await distributor('mid', top.id);
+    const buyer = await distributor('low', supplier.id);
+    const admin = await superAdmin();
+    const items = [{ productId: e.single.id, quantity: 1 }];
+    const place = async () => {
+      const r = await submit(buyer, { type: 'DISTRIBUTOR', distributorId: supplier.id }, items, 130);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body.data as { orderId: string; orderNo: string };
+    };
+    const late = await place();
+    const recent = await place();
+    const answered = await place();
+    const company = await companyOrder(supplier, 1);
+    await backdate(late.orderId, 3);
+    await backdate(recent.orderId, 0.5);
+    await backdate(answered.orderId, 3);
+    await backdate(company.orderId, 5);
+    expect(
+      (await call('post', `/distributor/orders-received/${answered.orderId}/reject`, { reason: 'Out of stock' }, supplier.session)).status,
+    ).toBe(200);
+    const before = await prisma.order.findUniqueOrThrow({ where: { id: late.orderId }, select: { updatedAt: true } });
+
+    const supplierNotes = async () =>
+      (await notes(supplier.userId, 'ORDER_AWAITING_RESPONSE')).filter((n) =>
+        [late, recent, answered].some((o) => n.message.includes(o.orderNo)),
+      );
+    const adminNotes = async () =>
+      (await notes(admin.user.id, 'ORDER_AWAITING_RESPONSE_ADMIN')).filter((n) => n.message.includes(company.orderNo));
+
+    // Off (0): nothing.
+    await prisma.appSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: 0 }, update: { value: 0 } });
+    try {
+      expect(await sendUnansweredOrderReminders()).toEqual({ reminded: 0 });
+    } finally {
+      await prisma.appSetting.deleteMany({ where: { key: KEY } });
+    }
+    expect(await supplierNotes()).toHaveLength(0);
+
+    // Default 2 days: only the Submitted order older than 2 days; the Company order goes to the admins.
+    const now = new Date();
+    const first = await sendUnansweredOrderReminders(now);
+    expect(first.reminded).toBeGreaterThanOrEqual(2);
+    const sent = await supplierNotes();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ title: `Order ${late.orderNo} awaits your response` });
+    expect(sent[0]!.message).toBe(`${buyer.businessName} placed order ${late.orderNo} 3 days ago. Please accept or reject it.`);
+    expect(sent[0]!.deepLink).toMatchObject({ screen: 'ORDER_RECEIVED_DETAILS', params: { orderId: late.orderId } });
+    const told = await adminNotes();
+    expect(told).toHaveLength(1);
+    expect(told[0]!.message).toContain('SCT Vedic Main Company 5 days ago');
+    // The reminder is not an edit of the order (its optimistic-lock version stays).
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: late.orderId }, select: { updatedAt: true } })).updatedAt).toEqual(
+      before.updatedAt,
+    );
+
+    // Same day again: no repeat. Next day: one more.
+    await sendUnansweredOrderReminders(now);
+    expect(await supplierNotes()).toHaveLength(1);
+    expect(await adminNotes()).toHaveLength(1);
+    await sendUnansweredOrderReminders(new Date(now.getTime() + DAY));
+    expect(await supplierNotes()).toHaveLength(2);
+    expect(await adminNotes()).toHaveLength(2);
+    expect((await supplierNotes()).filter((n) => n.message.includes(late.orderNo))).toHaveLength(2);
+    // Answered orders stop the reminders; the newer one is now old enough.
+    expect((await call('post', `/distributor/orders-received/${late.orderId}/accept`, undefined, supplier.session)).status).toBe(200);
+    await sendUnansweredOrderReminders(new Date(now.getTime() + 2 * DAY));
+    const after = await supplierNotes();
+    expect(after.filter((n) => n.message.includes(late.orderNo))).toHaveLength(2);
+    expect(after.filter((n) => n.message.includes(recent.orderNo))).toHaveLength(1);
+  });
+
+  it('the jobs tick sends them only from 09:00 IST', async () => {
+    const key = 'order-awaiting-response:2030-01-15';
+    // Off for this check, so the far-future run reminds nobody.
+    await prisma.appSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: 0 }, update: { value: 0 } });
+    try {
+      // 2030-01-15 02:00 UTC = 07:30 IST: too early, the day key is not taken.
+      await runCommerceJobs(new Date('2030-01-15T02:00:00Z'));
+      expect(await prisma.jobRun.count({ where: { key } })).toBe(0);
+      // 04:00 UTC = 09:30 IST: runs once for the day.
+      await runCommerceJobs(new Date('2030-01-15T04:00:00Z'));
+      expect(await prisma.jobRun.findUnique({ where: { key } })).toMatchObject({ result: { reminded: 0 } });
+    } finally {
+      await prisma.appSetting.deleteMany({ where: { key: KEY } });
+      await prisma.jobRun.deleteMany({ where: { key } });
+    }
   });
 });

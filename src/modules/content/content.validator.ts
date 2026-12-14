@@ -161,7 +161,8 @@ export const kindParams = z.object({ kind: z.enum(SLUGS) });
 export const itemParams = z.object({ kind: z.enum(SLUGS), id: z.uuid() });
 export const versionParams = z.object({ kind: z.enum(SLUGS), id: z.uuid(), version: z.coerce.number().int().min(1) });
 
-export const listContentQuery = listQuerySchema(['sequence', 'updatedAt', 'createdAt', 'publishedAt'], 'sequence', {
+/** Default order: newest first (createdAt desc). sortBy=sequence&sortOrder=asc is the app order (pinned first). */
+export const listContentQuery = listQuerySchema(['sequence', 'updatedAt', 'createdAt', 'publishedAt'], 'createdAt', {
   status: z.enum(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED']).optional(),
   /** Shown in the app now. */
   live: z.enum(['true', 'false']).optional(),

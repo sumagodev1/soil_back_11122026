@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { api, bearer, createUser, P, prisma, superAdmin, uid, type Session } from '../helpers/api';
 
 /** Step 12: Distributor business profile, Profile Verification and change requests (Admin Panel §8.3; D1.1–D1.7). */
@@ -25,6 +25,12 @@ async function ok<T = { id: string; [k: string]: unknown }>(s: Session, path: st
   return res.body.data as T;
 }
 
+// The products test allows at most 50 active tiers: retire this file's tiers when done.
+const ownTierIds: string[] = [];
+afterAll(async () => {
+  if (ownTierIds.length) await prisma.tier.updateMany({ where: { id: { in: ownTierIds } }, data: { isActive: false } });
+});
+
 /** Villages and a top tier (directly under the SCT Main Company) of our own. */
 async function setup(admin: Session) {
   const s = uid();
@@ -34,6 +40,7 @@ async function setup(admin: Session) {
   const village = await ok(admin, '/locations', { parentId: taluka.id, level: 'VILLAGE', name: `VVillage ${s}` });
   const village2 = await ok(admin, '/locations', { parentId: taluka.id, level: 'VILLAGE', name: `VVillage2 ${s}` });
   const tier = await ok(admin, '/tiers', { code: `TOP_${s.toUpperCase()}`, name: `Top ${s}`, areaLevel: 'DISTRICT' });
+  ownTierIds.push(tier.id as string);
   return { district, village, village2, tier, names: { village: `VVillage ${s}`, taluka: `VTaluka ${s}` } };
 }
 type Env = Awaited<ReturnType<typeof setup>>;
@@ -317,15 +324,20 @@ describe('Distributor profile verification (step 12)', () => {
 
     const acre = await prisma.masterValue.findFirstOrThrow({ where: { type: 'land_unit', name: 'Acre' } });
     const crop = await ok(admin, '/crops', { name: `Cotton ${uid()}` });
+    const twoOffices = await app('put', '/profile', {
+      offices: [
+        { name: 'Branch 1', address: 'Station Road, Solapur' },
+        { name: 'Branch 2', address: 'Akkalkot Road, Solapur' },
+      ],
+    });
+    expect(twoOffices.status).toBe(422);
+    expect(twoOffices.body.error.details).toEqual([{ field: 'body.offices', message: 'Only one office can be added' }]);
     const edited = await app('put', '/profile', {
       email: 'sunil@example.com',
       landArea: 2.5,
       landUnitId: acre.id,
       cropIds: [crop.id],
-      offices: [
-        { name: 'Branch 1', address: 'Station Road, Solapur' },
-        { name: 'Branch 2', address: 'Akkalkot Road, Solapur' },
-      ],
+      offices: [{ name: 'Branch 1', address: 'Station Road, Solapur' }],
     });
     expect(edited.status).toBe(200);
     expect(edited.body.data).toMatchObject({
@@ -334,10 +346,17 @@ describe('Distributor profile verification (step 12)', () => {
       landArea: 2.5,
       landUnit: { id: acre.id, name: 'Acre' },
       crops: [{ id: crop.id }],
-      offices: [{ name: 'Branch 1' }, { name: 'Branch 2' }],
+      offices: [{ name: 'Branch 1' }],
     });
     expect((await app('put', '/profile', { ownerName: null })).status).toBe(422);
     expect(await prisma.auditLog.count({ where: { entityId: d.profile.id, action: 'DISTRIBUTOR_PROFILE_UPDATED' } })).toBe(1);
+    // A profile saved before the one-office rule keeps (and shows) all its offices; edits that leave offices alone still work.
+    const legacy = await prisma.distributorOffice.create({
+      data: { distributorId: d.profile.id, name: 'Branch 2', address: 'Akkalkot Road, Solapur', sortOrder: 2 },
+    });
+    expect((await app('get', '/profile')).body.data.offices).toMatchObject([{ name: 'Branch 1' }, { name: 'Branch 2' }]);
+    expect((await app('put', '/profile', { email: 'sunil.more@example.com' })).status).toBe(200);
+    await prisma.distributorOffice.delete({ where: { id: legacy.id } });
 
     // Change request: one pending at a time; old values stay until approved.
     const newDoc = await upload(d.session, 'DIST_LICENSE_DOC', 'new-license.pdf', 'application/pdf', PDF);
@@ -697,5 +716,31 @@ describe('Distributor profile verification (step 12)', () => {
     // The admin queue needs distributors:list; the full profile distributors:view.
     expect((await call(unlinked, 'get', '/profile-verifications')).status).toBe(403);
     expect((await call(plain, 'get', `/profile-verifications/${d.profile.id}`)).status).toBe(403);
+  });
+});
+
+describe('Profile Verification lists: newest first by default', () => {
+  it('the queue lists the latest submission first; change requests the latest request first', async () => {
+    const admin = await superAdmin();
+    const env = await setup(admin);
+    const a = await distributor(admin, env);
+    const b = await distributor(admin, env);
+    const pending = (id: string, submittedAt: Date) =>
+      prisma.distributorProfile.update({ where: { id }, data: { verificationStatus: 'PENDING_VERIFICATION', submittedAt } });
+    await pending(a.profile.id, new Date(Date.now() - 60_000));
+    await pending(b.profile.id, new Date());
+    const ids = async (path: string) => (await call(admin, 'get', path)).body.data.map((x: { id: string }) => x.id);
+    expect(await ids(`/profile-verifications?tierId=${env.tier.id}`)).toEqual([b.profile.id, a.profile.id]);
+    expect(await ids(`/profile-verifications?tierId=${env.tier.id}&sortOrder=asc`)).toEqual([a.profile.id, b.profile.id]);
+
+    const request = async (d: { session: Session }) => {
+      const res = await call(d.session, 'post', '/distributor/profile/change-requests', { changes: { pinCode: '411001' } });
+      expect(res.status).toBe(201);
+      return res.body.data.id as string;
+    };
+    const first = await request(await approvedDistributor(admin, env));
+    const second = await request(await approvedDistributor(admin, env));
+    const listed = (await ids('/profile-change-requests?limit=100')).filter((id: string) => id === first || id === second);
+    expect(listed).toEqual([second, first]);
   });
 });

@@ -301,3 +301,41 @@ describe('Farmers API (SCT)', () => {
     ).toBe(403);
   });
 });
+
+describe('Profile lists: newest first by default', () => {
+  const ids = async (path: string, query: Record<string, string>) => {
+    const res = await api()
+      .get(`${P}${path}`)
+      .query(query)
+      .set(bearer(await as()));
+    expect(res.status).toBe(200);
+    return res.body.data.map((x: { id: string }) => x.id);
+  };
+
+  it('officers, distributors and farmers: the record created last comes first; a chosen sort still works', async () => {
+    const { district, village } = await places();
+    const { head } = await tiers();
+    const o1 = await ok('/officers', { ...(await officerFields()), firstName: 'Aaron', mobile: mobile(), districtIds: [district.id] });
+    const o2 = await ok('/officers', { ...(await officerFields()), firstName: 'Zubin', mobile: mobile(), districtIds: [district.id] });
+    expect(await ids('/officers', { districtId: district.id })).toEqual([o2.id, o1.id]);
+    expect(await ids('/officers', { districtId: district.id, sortBy: 'firstName', sortOrder: 'asc' })).toEqual([o1.id, o2.id]);
+
+    const dist = (name: string) =>
+      ok('/distributors', {
+        businessName: `${name} ${uid()}`,
+        ownerName: 'Owner',
+        mobile: mobile(),
+        tierId: head.id,
+        areaIds: [district.id],
+      });
+    const d1 = await dist('Alpha');
+    const d2 = await dist('Zeta');
+    expect(await ids('/distributors', { areaId: district.id })).toEqual([d2.id, d1.id]);
+    expect(await ids('/distributors', { areaId: district.id, sortBy: 'businessName', sortOrder: 'asc' })).toEqual([d1.id, d2.id]);
+
+    const f1 = await ok('/farmers', { firstName: 'Anil', mobile: mobile(), villageId: village.id });
+    const f2 = await ok('/farmers', { firstName: 'Zakir', mobile: mobile(), villageId: village.id });
+    expect(await ids('/farmers', { locationId: village.id })).toEqual([f2.id, f1.id]);
+    expect(await ids('/farmers', { locationId: village.id, sortBy: 'firstName', sortOrder: 'asc' })).toEqual([f1.id, f2.id]);
+  });
+});

@@ -26,8 +26,11 @@ export interface ZoomDriver {
   updateMeeting(meetingNumber: string, input: ZoomMeetingInput): Promise<void>;
   /** A meeting Zoom no longer knows (404) counts as deleted. */
   deleteMeeting(meetingNumber: string): Promise<void>;
-  /** Meeting SDK signature for a participant (role 0). */
-  joinSignature(meetingNumber: string): { sdkKey: string; signature: string };
+  /**
+   * Meeting SDK signature for a participant (role 0); null when the Meeting SDK app is not configured
+   * (ZOOM_SDK_KEY / ZOOM_SDK_SECRET empty): the apps then open the meeting's join link instead.
+   */
+  joinSignature(meetingNumber: string): { sdkKey: string; signature: string } | null;
 }
 
 /** Every Zoom failure. Module-local: the meetings service maps it to 503 THIRD_PARTY_ERROR. */

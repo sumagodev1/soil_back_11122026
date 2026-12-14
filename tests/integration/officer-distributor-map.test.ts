@@ -144,6 +144,17 @@ describe('Officer–Distributor mapping', () => {
     expect(officers.find((x) => x.id === o.id)!.distributorCount).toBe(1);
   });
 
+  it('lists the newest distributor first by default; a chosen sort still works', async () => {
+    const o = await officer([w.district.id], { name: 'Newest' });
+    const older = await distributor(w);
+    const newer = await distributor(w);
+    await save({ officerId: o.id, assign: [older.id, newer.id], remove: [] });
+    const ids = async (q: string) =>
+      (await get<{ distributor: { id: string } }[]>(`/officer-distributor-map?officerId=${o.id}${q}`)).map((r) => r.distributor.id);
+    expect(await ids('')).toEqual([newer.id, older.id]);
+    expect(await ids('&sortBy=createdAt&sortOrder=asc')).toEqual([older.id, newer.id]);
+  });
+
   it('permissions and OWN scope (distributors you created)', async () => {
     const none = await adminUser({ 'officers:list': 'ALL' });
     expect((await call('get', '/officer-distributor-map', undefined, none.session)).status).toBe(403);

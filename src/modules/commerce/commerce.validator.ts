@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchema } from '../../utils/pagination';
+import { booleanQuery, listQuerySchema } from '../../utils/pagination';
 import { csvList } from '../support/support.validator';
 
 /**
@@ -185,7 +185,14 @@ export const appProductsQuery = z.object({
 });
 export type AppProductsQuery = z.infer<typeof appProductsQuery>;
 
-export const appFarmersQuery = z.object({ search: optionalSearch, ...page });
+/** D4.1: villageId, source APP | MANUAL, isNew (true = New tab; Distributor-app New badge, cleared by D4.2). */
+export const appFarmersQuery = z.object({
+  search: optionalSearch,
+  villageId: z.uuid('Choose a village from the list').optional(),
+  source: z.enum(['APP', 'MANUAL'], 'Use source=APP or source=MANUAL').optional(),
+  isNew: booleanQuery.optional(),
+  ...page,
+});
 export type AppFarmersQuery = z.infer<typeof appFarmersQuery>;
 
 export const areaCheckQuery = z.object({ farmerId: z.uuid('Choose a farmer') });
@@ -249,18 +256,15 @@ const orderFilters = {
   to: day.optional(),
 };
 const orderSort = ['orderDate', 'totalAmount'] as const;
-/** sortOrder has no default here: tab=company defaults to asc (oldest waiting first), otherwise desc. */
-export const ordersQuery = listQuerySchema(orderSort, 'orderDate', {
-  ...orderFilters,
-  sortOrder: z.enum(['asc', 'desc']).optional(),
-}).refine(fromBeforeTo, fromBeforeToIssue);
+/** Default: newest submitted first (desc) on both tabs. */
+export const ordersQuery = listQuerySchema(orderSort, 'orderDate', orderFilters).refine(fromBeforeTo, fromBeforeToIssue);
 export type OrdersQuery = z.infer<typeof ordersQuery>;
 export const exportOrdersQuery = z
   .object({
     search: optionalSearch,
     ...orderFilters,
     sortBy: z.enum(orderSort).default('orderDate'),
-    sortOrder: z.enum(['asc', 'desc']).optional(),
+    sortOrder: z.enum(['asc', 'desc']).default('desc'),
     format: exportFormat,
   })
   .refine(fromBeforeTo, fromBeforeToIssue);

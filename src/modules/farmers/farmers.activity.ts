@@ -78,9 +78,24 @@ const FIELD_LABEL: Record<string, string> = {
   address: 'address',
   farmAddress: 'farm address',
   language: 'language',
+  // Officer App O4.6 / Distributor App D4.4 fields.
+  farmLocation: 'farm location',
+  farmName: 'farm name',
+  landArea: 'land area',
+  landUnitId: 'land area unit',
+  cropIds: 'crops',
 };
 /** Changes that are not profile edits of their own: assignment rows tell those. */
-const NOT_PROFILE = new Set(['officerId', 'distributorId', 'updatedById', 'whatsappConfirmedAt', 'sessionsEnded']);
+const NOT_PROFILE = new Set([
+  'officerId',
+  'distributorId',
+  'updatedById',
+  'whatsappConfirmedAt',
+  'sessionsEnded',
+  // Officer App O4.6: the Update Remarks and where the edit came from.
+  'updateRemarks',
+  'channel',
+]);
 
 const DOC_LABEL: Record<string, string> = { SOIL_REPORT: 'soil report', PRODUCT_BILL: 'product bill', FARM_PHOTO: 'farm photo' };
 const STATUS_WORD: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended' };
@@ -102,6 +117,15 @@ function auditEvent(r: { id: string; action: string; createdAt: Date; actorId: s
       const labels = [...new Set(fields.map((k) => FIELD_LABEL[k] ?? k))];
       title = `Profile updated: ${labels.join(', ')}`;
       data = { fields };
+      // Officer App O4.6 edits carry the Officer's Update Remarks and old / new values.
+      if (nv.channel === 'OFFICER_APP')
+        data = {
+          fields,
+          channel: nv.channel,
+          remarks: nv.updateRemarks ?? null,
+          oldValues: Object.fromEntries(fields.map((k) => [k, ov[k] ?? null])),
+          newValues: Object.fromEntries(fields.map((k) => [k, nv[k] ?? null])),
+        };
       break;
     }
     case 'STATUS_CHANGED': {

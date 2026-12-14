@@ -114,7 +114,7 @@ async function listWhere(access: AccessContext, key: string, q: CropResultsQuery
 }
 const order = (q: { sortOrder: 'asc' | 'desc' }): Prisma.CropResultOrderByWithRelationInput[] => [
   { submittedAt: q.sortOrder },
-  { id: 'asc' },
+  { id: 'desc' },
 ];
 
 export const cropResultsAdminService = {

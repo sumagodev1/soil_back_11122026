@@ -15,6 +15,7 @@ import {
   updateStageSchema,
   updateVarietySchema,
   varietySchema,
+  type ListCropsQuery,
 } from './crops.validator';
 
 /** Mounted at /api/v1/crops. Crop, Crop Variety and Crop Stage masters, protected by crops:*. */
@@ -26,7 +27,7 @@ const child = (req: Request) => String(req.params.childId);
 
 cropsRouter.use(authenticate);
 cropsRouter.get('/', authorize('crops:list'), validate({ query: listCropsQuery }), async (req: Request, res: Response) => {
-  sendSuccess(res, await cropsService.list(req.validatedQuery as { search?: string; status?: 'active' | 'inactive' }));
+  sendSuccess(res, await cropsService.list(req.validatedQuery as ListCropsQuery));
 });
 cropsRouter.get('/:id', authorize('crops:view'), byId, async (req: Request, res: Response) => {
   sendSuccess(res, await cropsService.get(id(req)));

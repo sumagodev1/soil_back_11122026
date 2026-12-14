@@ -39,6 +39,16 @@ describe('Crop masters (SCT)', () => {
     expect((await call('patch', `/crops/${c.id}/status`, { isActive: false })).body.data.isActive).toBe(false);
     expect((await call('get', '/crops?status=inactive')).body.data.map((x: { id: string }) => x.id)).toContain(c.id);
   });
+
+  it('sort=newest lists the newest crop first; the default keeps the list order (pickers)', async () => {
+    const s = uid();
+    const add = async (name: string, sortOrder: number) => (await call('post', '/crops', { name, sortOrder })).body.data.id as string;
+    const first = await add(`Order A ${s}`, 1);
+    const second = await add(`Order B ${s}`, 2);
+    const ids = async (q: string) => (await call('get', `/crops?search=${s}${q}`)).body.data.map((x: { id: string }) => x.id);
+    expect(await ids('&sort=newest')).toEqual([second, first]);
+    expect(await ids('')).toEqual([first, second]);
+  });
 });
 
 describe('Crop Schedule Master (SCT)', () => {

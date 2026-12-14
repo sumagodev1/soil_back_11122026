@@ -106,7 +106,9 @@ export const meetingsAppService = {
 
   /**
    * Join: targeted (404), not cancelled (409 MEETING_CANCELLED), inside the join window (409 before it / after the
-   * end). Records a join attempt (kept even when Zoom then fails), then returns the Meeting SDK signature.
+   * end). Records a join attempt (kept even when Zoom then fails), then returns the Meeting SDK signature
+   * (joinMethod SDK) or, when the Meeting SDK app is not configured, null sdkKey / signature (joinMethod LINK: the
+   * app opens joinUrl in the Zoom app or browser).
    */
   async join(o: Own & { userId: string }, id: string) {
     const m = await targeted(o, id);
@@ -132,7 +134,7 @@ export const meetingsAppService = {
         ...(o.app === 'FARMER' ? { farmerId: o.profileId } : { distributorId: o.profileId }),
       },
     });
-    let sig: { sdkKey: string; signature: string };
+    let sig: { sdkKey: string; signature: string } | null;
     try {
       sig = driverFor(m.zoomMode).joinSignature(m.zoomMeetingId);
     } catch (err) {
@@ -150,6 +152,14 @@ export const meetingsAppService = {
       });
       displayName = distributorName(d);
     }
-    return { ...sig, meetingNumber: m.zoomMeetingId, passcode: m.passcode, displayName, joinUrl: m.joinUrl };
+    return {
+      joinMethod: sig ? ('SDK' as const) : ('LINK' as const),
+      sdkKey: sig?.sdkKey ?? null,
+      signature: sig?.signature ?? null,
+      meetingNumber: m.zoomMeetingId,
+      passcode: m.passcode,
+      displayName,
+      joinUrl: m.joinUrl,
+    };
   },
 };

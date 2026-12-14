@@ -1,10 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { once } from '../../src/jobs/dailyJobs';
-import { afterCommitPushes, logPush, notify, setPushDriver } from '../../src/modules/notifications/notifications.engine';
+import { afterCommitPushes, notify } from '../../src/modules/notifications/notifications.engine';
 import { applyPendingSchedules } from '../../src/modules/schedules/schedules.engine';
 import { markMissedActivities, runScheduleJobs, sendScheduleReminders } from '../../src/modules/schedules/schedules.jobs';
 import { api, bearer, createUser, P, prisma, superAdmin, uid, type Session } from '../helpers/api';
+import { capturePushes, device } from '../helpers/push';
 
 /**
  * Step 14: the schedule engine (Farmer App farms, plantations, generated activities, completion, jobs),
@@ -161,7 +162,7 @@ afterAll(async () => {
   // Leave the settings as the other test files expect them.
   await setting('schedule.allowEarlyCompletion', false);
   await setting('schedule.allowLateSubmission', false);
-  await setting('farms.maxPerFarmer', 10);
+  await setting('farms.maxPerFarmer', 0);
 });
 
 describe('Schedule engine: plantation registration and generation', () => {
@@ -387,7 +388,11 @@ describe('Farmer app: farm and plantation rules', () => {
     const b = await farm(f.session, { name: 'South Field' });
     const third = await call('post', '/farmer/farms', { name: 'East Field', totalArea: 1, areaUnitId: c.acre.id }, f.session);
     expect(third.status).toBe(422);
-    await setting('farms.maxPerFarmer', 10);
+    expect(third.body.error.details[0]).toMatchObject({ field: 'body', message: 'You can add up to 2 farms' });
+    // 0 = no limit (SCT Q108, the default).
+    await setting('farms.maxPerFarmer', 0);
+    const unlimited = await call('post', '/farmer/farms', { name: 'East Field', totalArea: 1, areaUnitId: c.acre.id }, f.session);
+    expect(unlimited.status, JSON.stringify(unlimited.body)).toBe(201);
     expect((await call('put', `/farmer/farms/${b.id}`, { name: 'NORTH FIELD' }, f.session)).status).toBe(409);
     const upd = await call('put', `/farmer/farms/${b.id}`, { totalArea: 4 }, f.session);
     expect(upd.status, JSON.stringify(upd.body)).toBe(200);
@@ -397,13 +402,15 @@ describe('Farmer app: farm and plantation rules', () => {
     await planted(f.session, { farmId: a.id, cropId: crop.id, plantationDate: day(), area: 2 });
     expect((await call('put', `/farmer/farms/${a.id}`, { totalArea: 1 }, f.session)).status).toBe(422);
     expect((await call('delete', `/farmer/farms/${a.id}`, undefined, f.session)).status).toBe(409);
-    expect((await call('delete', `/farmer/farms/${b.id}`, undefined, f.session)).status).toBe(200);
+    const delFarm = await call('delete', `/farmer/farms/${b.id}`, undefined, f.session);
+    expect(delFarm.status).toBe(200);
+    expect(delFarm.body.data).toEqual({ farmId: b.id });
     // A deleted farm's name is free again; another farmer's farm is not found.
     await farm(f.session, { name: 'South Field' });
     const someone = await appFarmer();
     expect((await call('delete', `/farmer/farms/${a.id}`, undefined, someone.session)).status).toBe(404);
     const farms = await get<{ name: string; plantations: unknown[] }[]>('/farmer/farms', f.session);
-    expect(farms.map((x) => x.name)).toEqual(['North Field', 'South Field']);
+    expect(farms.map((x) => x.name)).toEqual(['North Field', 'East Field', 'South Field']);
     expect(farms[0]!.plantations).toHaveLength(1);
   });
 
@@ -467,7 +474,9 @@ describe('Farmer app: farm and plantation rules', () => {
     // A plantation without completions is soft deleted and its open alerts close.
     const late = await planted(f.session, { farmId: fm.id, cropId: crop.id, plantationDate: day(-5), area: 0.5, varietyText: 'Late' });
     expect(late.isLateRegistration).toBe(true);
-    expect((await call('delete', `/farmer/plantations/${late.plantationId}`, undefined, f.session)).status).toBe(200);
+    const delPlantation = await call('delete', `/farmer/plantations/${late.plantationId}`, undefined, f.session);
+    expect(delPlantation.status).toBe(200);
+    expect(delPlantation.body.data).toEqual({ plantationId: late.plantationId });
     expect(await prisma.scheduleAlert.findFirstOrThrow({ where: { plantationId: late.plantationId } })).toMatchObject({
       status: 'CLOSED',
       closeReason: 'Plantation deleted',
@@ -839,6 +848,23 @@ describe('Missed & Late Registration queue', () => {
     expect(await prisma.auditLog.count({ where: { action: 'SCHEDULE_ALERT_CLOSED', entityId: a.id as string } })).toBe(1);
     expect((await call('get', `/schedule-alerts/${crypto.randomUUID()}`)).status).toBe(404);
     expect((await call('get', '/schedule-alerts?type=OTHER')).status).toBe(422);
+  });
+
+  it('lists the newest alert first by default; sortOrder=asc gives the oldest first', async () => {
+    const { crop } = await scheduledCrop([act(0), act(5), act(30)]);
+    const lateAlert = async () => {
+      const f = await appFarmer({ officerId: null });
+      const r = await planted(f.session, { farmId: (await farm(f.session)).id, cropId: crop.id, plantationDate: day(-10) });
+      return r.plantationId;
+    };
+    const first = await lateAlert();
+    const second = await lateAlert();
+    const plantations = async (q: string) =>
+      (await call('get', `/schedule-alerts?cropId=${crop.id}&type=LATE_REGISTRATION${q}`)).body.data.map(
+        (a: { plantation: { id: string } }) => a.plantation.id,
+      );
+    expect(await plantations('')).toEqual([second, first]);
+    expect(await plantations('&sortOrder=asc')).toEqual([first, second]);
   });
 });
 
@@ -1294,42 +1320,52 @@ describe('Step 14 review fixes', () => {
     expect((await list('status=UPCOMING,DUE_TODAY')).meta.total).toBe(0);
   });
 
-  it('(c) offline completion: submittedAtDevice inside the window counts as on time, also after the Missed job; else the normal rules', async () => {
+  it('(c) SCT Q140: completion always uses the server time; submittedAtDevice is accepted and ignored', async () => {
     const { crop } = await scheduledCrop([act(0), act(10), act(20)]);
     const f = await appFarmer();
     const fm = await farm(f.session);
     const r = await planted(f.session, { farmId: fm.id, cropId: crop.id, plantationDate: day() });
     await prisma.plantation.update({ where: { id: r.plantationId }, data: { registeredAt: istAt(-20, '09:00') } });
     const [d0, d10, d20] = await rowsOf(r.plantationId);
-    // d0: due yesterday (window 0), the farmer tapped Submit offline yesterday evening; the Missed job ran at midnight.
+    // d0: due yesterday (window 0), the device says Submit was tapped yesterday evening; the Missed job ran at midnight.
     await moveRow(d0!.id, -1);
     await markMissedActivities(new Date());
     const alert = await prisma.scheduleAlert.findFirstOrThrow({ where: { activityId: d0!.id, type: 'MISSED_ACTIVITY' } });
-    const future = new Date(Date.now() + 60 * 60_000).toISOString();
-    expect((await complete(d0!.id, f.session, { submittedAtDevice: future })).status).toBe(409);
-    expect((await complete(d0!.id, f.session, { submittedAtDevice: istAt(-2, '10:00').toISOString() })).status).toBe(409);
-    const tapped = istAt(-1, '18:00');
-    const res = await complete(d0!.id, f.session, { submittedAtDevice: tapped.toISOString() });
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body.data).toMatchObject({ status: 'COMPLETED', completedLate: false });
-    expect(new Date(res.body.data.completedAt).getTime()).toBe(tapped.getTime());
-    expect(await prisma.scheduleAlert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({
-      status: 'CLOSED',
-      closeReason: 'Completed offline in time',
-    });
-    // More than OFFLINE_SYNC_DAYS (7) after the window end: the normal (late) rules apply.
-    await moveRow(d10!.id, -8);
-    expect((await complete(d10!.id, f.session, { submittedAtDevice: istAt(-8, '10:00').toISOString() })).status).toBe(409);
-    await moveRow(d10!.id, -7);
-    expect((await complete(d10!.id, f.session, { submittedAtDevice: istAt(-7, '10:00').toISOString() })).body.data).toMatchObject({
-      completedLate: false,
-    });
-    // An open activity: the device time is the completion time.
+    const tapped = istAt(-1, '18:00').toISOString();
+    const closed = await complete(d0!.id, f.session, { submittedAtDevice: tapped });
+    expect(closed.status).toBe(409);
+    expect(closed.body.error.message).toBe('The completion window for this activity has ended.');
+    // Late submission allowed: completed late at the server time, not at the device time.
+    await setting('schedule.allowLateSubmission', true);
+    try {
+      const started = Date.now();
+      const res = await complete(d0!.id, f.session, { submittedAtDevice: tapped });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.data).toMatchObject({ status: 'COMPLETED', completedLate: true });
+      expect(new Date(res.body.data.completedAt).getTime()).toBeGreaterThanOrEqual(started - 1000);
+      expect(await prisma.scheduleAlert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({
+        status: 'CLOSED',
+        closeReason: 'Completed late',
+      });
+    } finally {
+      await setting('schedule.allowLateSubmission', false);
+    }
+    // Not due yet: a device time inside a past window does not make it completable.
+    await moveRow(d10!.id, 3);
+    const early = await complete(d10!.id, f.session, { submittedAtDevice: istAt(-1, '10:00').toISOString() });
+    expect(early.status).toBe(409);
+    expect(early.body.error.message).toMatch(/^This activity is scheduled for /);
+    // An open activity: the server time is the completion time, whatever the device sends (past or future).
     await moveRow(d20!.id, 0);
-    const now = await complete(d20!.id, f.session, { submittedAtDevice: istAt(0, '00:01').toISOString() });
-    expect(now.body.data.completedAt).toBe(istAt(0, '00:01').toISOString());
-    const p = await get<{ compliancePercent: number }>(`/farmer/plantations/${r.plantationId}`, f.session);
-    expect(p.compliancePercent).toBe(100);
+    const before = Date.now();
+    const now = await complete(d20!.id, f.session, { submittedAtDevice: new Date(Date.now() + 60 * 60_000).toISOString() });
+    expect(now.status, JSON.stringify(now.body)).toBe(200);
+    expect(now.body.data.completedLate).toBe(false);
+    const at = new Date(now.body.data.completedAt).getTime();
+    expect(at).toBeGreaterThanOrEqual(before - 1000);
+    expect(at).toBeLessThanOrEqual(Date.now() + 1000);
+    // Still a strict body: an invalid submittedAtDevice is a 422.
+    expect((await complete(d10!.id, f.session, { submittedAtDevice: 'yesterday' })).status).toBe(422);
   });
 
   it('1, 8: a date correction closes Missed alerts of rows now missed before registration; a reopened row missed again gets a new alert', async () => {
@@ -1498,7 +1534,7 @@ describe('Step 14 review fixes', () => {
     const officer = await prisma.officerProfile.findUniqueOrThrow({ where: { id: c.officer.id } });
     const en = await get<{ products: unknown[]; officer: unknown }>(`/farmer/schedule/activities/${row.id}`, f.session);
     expect(en.products).toEqual([{ id: product.id, name: 'Soil Charger 1L' }]);
-    expect(en.officer).toEqual({ name: 'Ravi Patil', mobile: officer.mobile });
+    expect(en.officer).toEqual({ name: 'Ravi Patil', mobile: officer.mobile, phone: officer.mobile });
     await prisma.farmerProfile.update({ where: { id: f.id }, data: { language: 'mr' } });
     expect((await get<{ products: { name: string }[] }>(`/farmer/schedule/activities/${row.id}`, f.session)).products[0]!.name).toBe(
       'सॉइल चार्जर',
@@ -1629,12 +1665,14 @@ describe('Step 14 review fixes', () => {
     const lateNotes = () => prisma.notification.count({ where: { userId: c.officerUser.userId, type: 'LATE_REGISTRATION_OFFICER' } });
     const before = await lateNotes();
 
-    const pushed: string[][] = [];
-    setPushDriver({ send: async (userIds) => void pushed.push(userIds) });
+    await device(live.userId);
+    await device(gone.userId);
+    const pushed = capturePushes();
     try {
       await publishVersion(crop.id, [act(0), act(10)]);
+      await pushed.settle();
     } finally {
-      setPushDriver(logPush);
+      pushed.restore();
     }
     expect((await prisma.plantation.findUniqueOrThrow({ where: { id: g.plantationId } })).scheduleId).toBeNull();
     expect(await prisma.notification.count({ where: { userId: gone.userId, type: 'SCHEDULE_CREATED' } })).toBe(0);
@@ -1642,13 +1680,12 @@ describe('Step 14 review fixes', () => {
     expect(await prisma.notification.count({ where: { userId: silent.userId, type: 'SCHEDULE_CREATED' } })).toBe(0);
     expect((await prisma.plantation.findUniqueOrThrow({ where: { id: lp.plantationId } })).scheduleId).not.toBeNull();
     expect(await prisma.notification.count({ where: { userId: live.userId, type: 'SCHEDULE_CREATED' } })).toBe(1);
-    expect(pushed).toContainEqual([live.userId]);
-    expect(pushed.flat()).not.toContain(gone.userId);
+    expect(pushed.users()).toContain(live.userId);
+    expect(pushed.users()).not.toContain(gone.userId);
     expect(await lateNotes()).toBe(before + 2); // the two live plantations, not the deleted farmer's
 
     // A rolled-back transaction never pushes (and stores nothing).
-    const held: string[][] = [];
-    setPushDriver({ send: async (userIds) => void held.push(userIds) });
+    const held = capturePushes();
     try {
       await expect(
         afterCommitPushes(() =>
@@ -1658,10 +1695,11 @@ describe('Step 14 review fixes', () => {
           }),
         ),
       ).rejects.toThrow('rolled back');
+      await held.settle();
     } finally {
-      setPushDriver(logPush);
+      held.restore();
     }
-    expect(held).toEqual([]);
+    expect(held.sent).toEqual([]);
     expect(await prisma.notification.count({ where: { userId: live.userId, type: 'SCHEDULE_UPDATED' } })).toBe(0);
 
     // A publish whose apply step never ran (crash after the commit): the jobs tick attaches the plantation.

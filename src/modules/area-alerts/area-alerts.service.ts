@@ -159,8 +159,8 @@ async function listWhere(access: AccessContext, key: string, q: AreaAlertsQuery 
 }
 const order = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.AreaAlertOrderByWithRelationInput[] =>
   q.sortBy === 'createdAt'
-    ? [{ createdAt: q.sortOrder }, { id: 'asc' }]
-    : [{ saleAt: q.sortOrder }, { createdAt: q.sortOrder }, { id: 'asc' }];
+    ? [{ createdAt: q.sortOrder }, { id: 'desc' }]
+    : [{ saleAt: q.sortOrder }, { createdAt: q.sortOrder }, { id: 'desc' }];
 
 /** The alert within the caller's `key` scope, or 404. */
 async function findScoped(access: AccessContext, key: string, id: string) {

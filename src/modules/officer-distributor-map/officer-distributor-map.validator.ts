@@ -15,14 +15,14 @@ export const saveMappingSchema = z.strictObject({
 });
 export type SaveMappingInput = z.infer<typeof saveMappingSchema>;
 
-export const mappingListQuery = listQuerySchema(['businessName', 'mappedAt'], 'businessName', {
+export const mappingListQuery = listQuerySchema(['createdAt', 'businessName', 'mappedAt'], 'createdAt', {
   officerId: z.uuid().optional(),
   mapped: z.enum(['mapped', 'unmapped']).optional(),
   tierId: z.uuid().optional(),
   /** An assigned area overlaps this location. */
   locationId: z.uuid().optional(),
   accountStatus: z.enum(['PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED', 'ALL']).default('ACTIVE'),
-  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  // Newest distributor first by default (sortBy createdAt, sortOrder desc).
 });
 export type MappingListQuery = z.infer<typeof mappingListQuery>;
 

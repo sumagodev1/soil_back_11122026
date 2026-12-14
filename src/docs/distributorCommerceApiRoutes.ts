@@ -49,8 +49,9 @@ export const distributorCommerceApiRoutes: RouteDoc[] = [
   D({
     method: 'get',
     path: '/distributor/farmers',
-    summary: 'D4.1 (minimal): my linked farmers (for the farmer sale)',
-    description: 'search: name, mobile, Farmer ID. Live farmers linked to me.',
+    summary: 'D4.1: my farmers (My Farmers, farmer lookup for the sale / visit)',
+    description:
+      'Live farmers currently linked to me. search: name, mobile, Farmer ID; villageId; source APP | MANUAL; isNew (true = New tab). isNew: linked to me within Settings → farmer.newBadgeDays and not opened (D4.2) since. landArea / landUnit / crops: entered in D4.4, else the Farmer App farms and active plantations.',
     query: appFarmersQuery,
     response: 'AppFarmer[]',
   }),

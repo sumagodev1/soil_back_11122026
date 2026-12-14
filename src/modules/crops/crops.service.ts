@@ -64,14 +64,14 @@ function log(
 }
 
 export const cropsService = {
-  async list(q: { search?: string; status?: 'active' | 'inactive' }) {
+  async list(q: { search?: string; status?: 'active' | 'inactive'; sort?: 'order' | 'newest' }) {
     return prisma.crop.findMany({
       where: {
         ...(q.status ? { isActive: q.status === 'active' } : {}),
         ...(q.search ? { name: { contains: q.search, mode: 'insensitive' } } : {}),
       },
       include,
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      orderBy: q.sort === 'newest' ? [{ createdAt: 'desc' }, { id: 'desc' }] : [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   },
 

@@ -208,7 +208,7 @@ export const recognitionsService = {
       prisma.recognition.findMany({
         where,
         include,
-        orderBy: [{ sentAt: q.sortOrder }, { id: 'asc' }],
+        orderBy: [{ sentAt: q.sortOrder }, { id: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       }),

@@ -46,13 +46,6 @@ export const MAX_PAST_DAYS_WITHOUT_SCHEDULE = 1095;
  * duration or this many days, whichever is more (Farmer App FRM:430 "perennial crops older per Crop Master").
  */
 export const PERENNIAL_MAX_PAST_DAYS = 1095;
-/**
- * Offline completions (Farmer App FRM:601): a submittedAtDevice inside the completion window counts as on time
- * when the request reaches the server at most this many days after the window end. Default to confirm with SCT.
- */
-export const OFFLINE_SYNC_DAYS = 7;
-/** How far a device clock may be ahead of the server for submittedAtDevice (minutes). */
-export const DEVICE_CLOCK_SKEW_MINUTES = 5;
 export const MAX_PHOTOS = 3;
 
 // ── IST calendar dates (YYYY-MM-DD) ─────────────────────────────────────────

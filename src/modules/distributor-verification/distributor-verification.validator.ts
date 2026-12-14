@@ -10,14 +10,13 @@ export const verificationQueueQuery = listQuerySchema(['submittedAt', 'businessN
   /** Profile verification status; the queue shows profiles waiting for a decision by default. */
   status: z.enum(VERIFICATION).default('PENDING_VERIFICATION'),
   tierId: z.uuid().optional(),
-  /** Oldest submission first by default. */
-  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  // Newest submission first by default (sortOrder desc).
 });
 
 export const changeRequestsQuery = listQuerySchema(['createdAt'], 'createdAt', {
   status: z.enum(CHANGE_STATUS).default('PENDING'),
   distributorId: z.uuid().optional(),
-  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  // Newest first by default (sortOrder desc).
 });
 
 export const distributorParams = z.object({ distributorId: z.uuid('Invalid id') });

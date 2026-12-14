@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { logPush, setPushDriver } from '../../src/modules/notifications/notifications.engine';
 import { api, bearer, createUser, P, prisma, superAdmin, uid, type Session } from '../helpers/api';
+import { capturePushes, device } from '../helpers/push';
 
 /** Step 13: Farmer Management (Admin Panel §6.1–6.2): record, Unassigned queue, reassignment, activity, notes, videos, documents. */
 
@@ -255,26 +255,41 @@ describe('Farmer Management: Unassigned queue, assignment options, reassignment,
     };
   };
 
-  it('lists each of the six reasons, oldest first; missing=officer / distributor; OWN scope', async () => {
+  it('lists each of the six reasons, newest first; missing=officer / distributor; OWN scope', async () => {
     const all = await queue();
-    expect(all.data.map((x) => x.id)).toEqual(f.slice(0, 6).map((x) => x.id));
+    expect(all.data.map((x) => x.id)).toEqual(
+      f
+        .slice(0, 6)
+        .map((x) => x.id)
+        .reverse(),
+    );
     expect(all.meta.total).toBe(6);
     expect(all.data.map((x) => x.reasons)).toEqual([
-      ['NO_OFFICER'],
-      ['OFFICER_INACTIVE'],
-      ['OFFICER_OUT_OF_AREA'],
-      ['NO_DISTRIBUTOR'],
-      ['DISTRIBUTOR_INACTIVE'],
       ['DISTRIBUTOR_OUT_OF_AREA'],
+      ['DISTRIBUTOR_INACTIVE'],
+      ['NO_DISTRIBUTOR'],
+      ['OFFICER_OUT_OF_AREA'],
+      ['OFFICER_INACTIVE'],
+      ['NO_OFFICER'],
     ]);
-    expect(all.data[1]).toMatchObject({
+    expect(all.data[4]).toMatchObject({
       isNew: true,
       officer: { id: offSusp.id, status: 'SUSPENDED' },
       distributor: { id: dA.id, accountStatus: 'ACTIVE' },
     });
-    expect((await queue({ missing: 'officer' })).data.map((x) => x.id)).toEqual(f.slice(0, 3).map((x) => x.id));
-    expect((await queue({ missing: 'distributor' })).data.map((x) => x.id)).toEqual(f.slice(3, 6).map((x) => x.id));
-    expect((await queue({ sortOrder: 'desc', limit: '2' })).data.map((x) => x.id)).toEqual([f[5]!.id, f[4]!.id]);
+    expect((await queue({ missing: 'officer' })).data.map((x) => x.id)).toEqual(
+      f
+        .slice(0, 3)
+        .map((x) => x.id)
+        .reverse(),
+    );
+    expect((await queue({ missing: 'distributor' })).data.map((x) => x.id)).toEqual(
+      f
+        .slice(3, 6)
+        .map((x) => x.id)
+        .reverse(),
+    );
+    expect((await queue({ sortOrder: 'asc', limit: '2' })).data.map((x) => x.id)).toEqual([f[0]!.id, f[1]!.id]);
     expect((await queue({ search: String(f[2]!.code) })).data.map((x) => x.id)).toEqual([f[2]!.id]);
     expect((await queue({ source: 'APP' })).data).toEqual([]);
 
@@ -870,8 +885,8 @@ describe('Farmer Management: concurrent changes (review fixes)', () => {
     const o = await officer([p.district.id], 'Pushed');
     expect((await call('put', `/officers/${o.id}/user`, { userId: u.userId })).status).toBe(200);
     const [f1, f2] = [await farmer(p.village.id), await farmer(p.village.id)].sort((a, b) => (a.id < b.id ? -1 : 1));
-    const pushed: string[][] = [];
-    setPushDriver({ send: async (userIds) => void pushed.push(userIds) });
+    await device(u.userId, 'OFFICER');
+    const pushed = capturePushes();
     // f2 (the higher id) is edited by someone else, committed just before the bulk request locks it.
     const t = interceptTransactions(async (q, tx) => {
       if (isLockOf(q, 'sct_farmer_profiles', f2!.id))
@@ -882,10 +897,11 @@ describe('Farmer Management: concurrent changes (review fixes)', () => {
       expect(res.status).toBe(409);
       // One lock order everywhere: the Officer, then farmers by id (whatever the request order).
       expect(t.order()).toEqual([`sct_officer_profiles:${o.id}`, `sct_farmer_profiles:${f1!.id}`, `sct_farmer_profiles:${f2!.id}`]);
-      expect(pushed.filter((ids) => ids.includes(u.userId))).toEqual([]);
+      await pushed.settle();
+      expect(pushed.users().filter((id) => id === u.userId)).toEqual([]);
     } finally {
       t.restore();
-      setPushDriver(logPush);
+      pushed.restore();
     }
     expect((await prisma.farmerProfile.findUniqueOrThrow({ where: { id: f1!.id } })).officerId).toBeNull();
     expect(await prisma.notification.count({ where: { userId: u.userId, type: 'NEW_FARMER_OFFICER' } })).toBe(0);

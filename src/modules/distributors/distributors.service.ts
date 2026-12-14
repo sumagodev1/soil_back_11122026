@@ -179,6 +179,31 @@ async function assertOfficer(id: string | null | undefined) {
   if (o.status !== 'ACTIVE') throw new BadRequestError(`Officer ${o.code} is not active`);
 }
 
+/** DISTRIBUTOR_SUBORDINATE_ACTIVATED to the parent's linked user (live, ACTIVE, login on, user active). Deep link MY_NETWORK. */
+async function notifyParentOfActivation(
+  tx: Prisma.TransactionClient,
+  d: { parentId: string | null; ownerName: string; code: string; tierId: string },
+) {
+  if (!d.parentId) return;
+  const parent = await tx.distributorProfile.findFirst({
+    where: { id: d.parentId, deletedAt: null, accountStatus: 'ACTIVE', loginEnabled: true, userId: { not: null } },
+    select: { userId: true },
+  });
+  if (!parent?.userId) return;
+  const user = await tx.user.findFirst({ where: { id: parent.userId, isActive: true, deletedAt: null }, select: { id: true } });
+  if (!user) return;
+  const tier = await tx.tier.findUnique({ where: { id: d.tierId }, select: { name: true } });
+  await notify(
+    {
+      template: 'DISTRIBUTOR_SUBORDINATE_ACTIVATED',
+      userIds: [user.id],
+      vars: { name: d.ownerName, code: d.code, role: tier?.name ?? '' },
+      deepLink: { screen: 'MY_NETWORK' },
+    },
+    tx,
+  );
+}
+
 /** SCT Distributor profiles. Protected by distributors:* (+ approve / reject); OWN scope = created by this user. */
 export const distributorsService = {
   async list(access: AccessContext, q: ListDistributorsQuery) {
@@ -200,7 +225,7 @@ export const distributorsService = {
     };
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
-      prisma.distributorProfile.findMany({ where, include, orderBy: { [q.sortBy]: q.sortOrder }, skip, take }),
+      prisma.distributorProfile.findMany({ where, include, orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }], skip, take }),
       prisma.distributorProfile.count({ where }),
     ]);
     const users = await linkedUsers(rows.map((r) => r.userId));
@@ -437,6 +462,8 @@ export const distributorsService = {
           },
           tx,
         );
+      // Distributor App D2.4: the parent hears about the first activation of a subordinate ("New subordinate activated").
+      if (from === 'PENDING_ACTIVATION' && to === 'ACTIVE' && d.parentId) await notifyParentOfActivation(tx, d);
       await auditService.log(
         {
           actorId: access.userId,

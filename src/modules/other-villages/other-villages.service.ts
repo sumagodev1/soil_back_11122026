@@ -129,7 +129,7 @@ export const otherVillagesService = {
         ...(q.search ? { name: { contains: q.search, mode: 'insensitive' } } : {}),
       },
       include,
-      orderBy: { createdAt: q.status === 'PENDING' ? 'asc' : 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 500,
     });
     return rows.map(toDto);

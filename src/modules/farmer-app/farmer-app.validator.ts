@@ -113,10 +113,8 @@ export const completeSchema = z.strictObject({
     .optional()
     .transform((v) => v || null),
   /**
-   * When the farmer tapped Submit on the device (offline queue). It counts (on time, completion time = this) when
-   * it is not in the future (5 minutes of clock skew allowed), its IST date is within the activity's due date and
-   * window end, and the request arrives at most 7 days (OFFLINE_SYNC_DAYS) after the window end; otherwise the
-   * server time decides.
+   * Sent by older app builds (offline queue). Accepted and ignored: completion is online only and the server time
+   * is the completion time and decides the window / late checks (SCT Q140).
    */
   submittedAtDevice: z.iso.datetime({ offset: true }).optional(),
 });

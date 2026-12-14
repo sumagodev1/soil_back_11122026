@@ -49,6 +49,7 @@ import {
 } from '../distributor-locator/locator.validator';
 import { usageAppService } from '../farmer-usage/usage.app';
 import { sessionsSchema, type SessionsInput } from '../farmer-usage/farmer-usage.validator';
+import { farmerInvoicesQuery, farmerInvoicesService, type FarmerInvoicesQuery } from '../commerce/commerce.farmer';
 import { farmerAppService, type OwnFarmer } from './farmer-app.service';
 import {
   completeSchema,
@@ -100,7 +101,7 @@ farmerAppRouter.put('/farms/:id', byId, validate({ body: updateFarmSchema }), as
 });
 farmerAppRouter.delete('/farms/:id', byId, async (req: Request, res: Response) => {
   await farmerAppService.removeFarm(requireAccess(req), me(res), id(req), getClientInfo(req));
-  sendSuccess(res, null, { message: 'Farm deleted' });
+  sendSuccess(res, { farmId: id(req) }, { message: 'Farm deleted' });
 });
 
 // Plantations (F5).
@@ -113,16 +114,17 @@ farmerAppRouter.post('/plantations', validate({ body: plantationSchema }), async
   sendSuccess(res, r, { statusCode: 201, message: r.message });
 });
 farmerAppRouter.get('/plantations/:id', byId, async (req: Request, res: Response) => {
-  sendSuccess(res, await farmerAppService.plantation(me(res), id(req)));
+  sendSuccess(res, await farmerAppService.plantation(me(res), id(req), apiBase(req)));
 });
 farmerAppRouter.patch('/plantations/:id/harvest', byId, async (req: Request, res: Response) => {
-  sendSuccess(res, await farmerAppService.harvest(requireAccess(req), me(res), id(req), getClientInfo(req)), {
+  const opts = { harvestDate: (req.body as { harvestDate?: unknown } | undefined)?.harvestDate, baseUrl: apiBase(req) };
+  sendSuccess(res, await farmerAppService.harvest(requireAccess(req), me(res), id(req), getClientInfo(req), opts), {
     message: 'Marked as harvested',
   });
 });
 farmerAppRouter.delete('/plantations/:id', byId, async (req: Request, res: Response) => {
   await farmerAppService.removePlantation(requireAccess(req), me(res), id(req), getClientInfo(req));
-  sendSuccess(res, null, { message: 'Plantation deleted' });
+  sendSuccess(res, { plantationId: id(req) }, { message: 'Plantation deleted' });
 });
 
 // Schedule (F6).
@@ -130,7 +132,7 @@ farmerAppRouter.get('/schedule', validate({ query: scheduleQuery }), async (req:
   sendSuccess(res, await farmerAppService.schedule(me(res), req.validatedQuery as ScheduleQuery));
 });
 farmerAppRouter.get('/schedule/activities/:id', byId, async (req: Request, res: Response) => {
-  sendSuccess(res, await farmerAppService.activity(me(res), id(req)));
+  sendSuccess(res, await farmerAppService.activity(me(res), id(req), apiBase(req)));
 });
 farmerAppRouter.post('/schedule/activities/:id/complete', byId, validate({ body: completeSchema }), async (req: Request, res: Response) => {
   const r = await farmerAppService.complete(requireAccess(req), me(res), id(req), req.body as CompleteInput, getClientInfo(req));
@@ -255,4 +257,13 @@ farmerAppRouter.get('/usage/config', async (_req: Request, res: Response) => {
 });
 farmerAppRouter.post('/usage/sessions', validate({ body: sessionsSchema }), async (req: Request, res: Response) => {
   sendSuccess(res, await usageAppService.sessions(me(res), req.body as SessionsInput));
+});
+
+// Purchased bills (Q66): the farmer's own Farmer Sales Invoices from any Distributor (someone else's → 404).
+farmerAppRouter.get('/invoices', validate({ query: farmerInvoicesQuery }), async (req: Request, res: Response) => {
+  const { items, meta } = await farmerInvoicesService.list(me(res), req.validatedQuery as FarmerInvoicesQuery);
+  sendSuccess(res, items, { meta });
+});
+farmerAppRouter.get('/invoices/:id', byId, async (req: Request, res: Response) => {
+  sendSuccess(res, await farmerInvoicesService.get(me(res), id(req), apiBase(req)));
 });

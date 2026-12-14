@@ -318,6 +318,16 @@ describe('Admin Panel: Distributor Queries', () => {
       expect(await prisma.auditLog.count({ where: { action: a, entityId: id, actorId: agent.user.id } })).toBe(1);
   });
 
+  it('admin list: newest query first by default; sortBy / sortOrder still apply', async () => {
+    const d = await distributor();
+    const first = await raised(d, { subject: 'First query' });
+    const second = await raised(d, { subject: 'Second query' });
+    const ids = async (qs: string) =>
+      (await get<Data[]>(`/distributor-queries?limit=100&distributorId=${d.profile.id}${qs}`)).map((x) => x.id);
+    expect(await ids('')).toEqual([second.queryId, first.queryId]);
+    expect(await ids('&sortBy=createdAt&sortOrder=asc')).toEqual([first.queryId, second.queryId]);
+  });
+
   it('permissions and OWN scope (distributors you created); deleted distributors are left out', async () => {
     const d = await distributor();
     const mine = await distributor();

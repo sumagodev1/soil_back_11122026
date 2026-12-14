@@ -115,7 +115,9 @@ describe('Zoom Server-to-Server driver', () => {
 
   it('join signature: HS256 JWT for the participant role, verifiable with the SDK secret, valid 2 hours', () => {
     const d = new ZoomS2SDriver({ ...opts, fetch: mockFetch(() => json(500, {})).fn });
-    const { sdkKey, signature } = d.joinSignature('84512345678');
+    const sig = d.joinSignature('84512345678');
+    expect(sig).not.toBeNull();
+    const { sdkKey, signature } = sig!;
     expect(sdkKey).toBe('sdk-key');
     const p = jwt.verify(signature, opts.sdkSecret, { algorithms: ['HS256'] }) as Record<string, number | string>;
     expect(p).toMatchObject({ appKey: 'sdk-key', sdkKey: 'sdk-key', mn: '84512345678', role: 0 });
@@ -123,6 +125,13 @@ describe('Zoom Server-to-Server driver', () => {
     expect(p.tokenExp).toBe(p.exp);
     expect(Math.abs(Number(p.iat) - (Math.floor(Date.now() / 1000) - 30))).toBeLessThanOrEqual(2);
     expect(() => jwt.verify(signature, 'wrong-secret')).toThrow();
+  });
+
+  it('join signature: null without Meeting SDK keys (the apps then open the join link)', () => {
+    for (const sdk of [{ sdkKey: '', sdkSecret: '' }, { sdkKey: 'sdk-key', sdkSecret: '' }, { sdkKey: '', sdkSecret: 'x' }]) {
+      const d = new ZoomS2SDriver({ ...opts, ...sdk, fetch: mockFetch(() => json(500, {})).fn });
+      expect(d.joinSignature('84512345678')).toBeNull();
+    }
   });
 });
 
@@ -132,7 +141,7 @@ describe('Simulated and test drivers', () => {
     expect(ref.meetingNumber).toMatch(/^9\d{10}$/);
     expect(ref.passcode).toMatch(/^[A-Za-z0-9]{6}$/);
     expect(ref.joinUrl).toBe(`https://simulated-zoom.invalid/j/${ref.meetingNumber}?pwd=${ref.passcode}`);
-    const sig = simulatedZoom.joinSignature(ref.meetingNumber);
+    const sig = simulatedZoom.joinSignature(ref.meetingNumber)!;
     expect(sig.sdkKey).toBe('SIMULATED');
     expect(JSON.parse(Buffer.from(sig.signature.replace('SIMULATED.', ''), 'base64url').toString())).toMatchObject({
       mn: ref.meetingNumber,

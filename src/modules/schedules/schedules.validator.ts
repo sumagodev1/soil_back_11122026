@@ -77,7 +77,6 @@ export const alertsQuery = listQuerySchema(['createdAt', 'missedCount'], 'create
   from: day.optional(),
   /** Created on or before this IST date. */
   to: day.optional(),
-  sortOrder: z.enum(['asc', 'desc']).default('asc'),
 }).refine(fromBeforeTo, fromBeforeToIssue);
 export type AlertsQuery = z.infer<typeof alertsQuery>;
 

@@ -69,10 +69,61 @@ const envSchema = z
     ZOOM_CLIENT_SECRET: z.string().optional().default(''),
     ZOOM_SDK_KEY: z.string().optional().default(''),
     ZOOM_SDK_SECRET: z.string().optional().default(''),
+
+    // Farmer App API: OTP login / SMS (A1–A3). SMS_DRIVER=log only logs (the OTP itself only outside production).
+    SMS_DRIVER: z.enum(['log', 'http']).optional().default('log'),
+    SMS_HTTP_URL: z
+      .union([z.literal(''), z.string().url()])
+      .optional()
+      .default(''),
+    SMS_HTTP_API_KEY: z.string().optional().default(''),
+    SMS_SENDER_ID: z.string().optional().default(''),
+    SMS_TEMPLATE_ID: z.string().optional().default(''),
+    SMS_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().optional().default(5000),
+    /** Adds devOtp to OTP responses. Ignored when NODE_ENV=production. */
+    OTP_DEV_ECHO: z
+      .enum(['true', 'false'])
+      .optional()
+      .default('false')
+      .transform((v) => v === 'true'),
+    OTP_IP_RATE_LIMIT_MAX: z.coerce.number().int().positive().optional().default(60),
+    /** Mobile-app refresh-token lifetime (sliding). Admin web sessions keep REFRESH_TOKEN_TTL_DAYS. */
+    APP_REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().optional().default(90),
+
+    // Farmer App API: reverse geocoding (C13). Empty = simulated (nearest village in the location master).
+    GEOCODE_PROVIDER: z.enum(['', 'google']).optional().default(''),
+    GEOCODE_API_KEY: z.string().optional().default(''),
+    GEOCODE_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).optional().default(5000),
+
+    // Farmer App API: weather (F4.1 / F4.2). Empty provider or key = SIMULATED (deterministic, not real data).
+    WEATHER_PROVIDER: z.enum(['', 'simulated', 'openweather']).optional().default(''),
+    WEATHER_API_KEY: z.string().optional().default(''),
+    WEATHER_API_URL: z
+      .union([z.literal(''), z.string().url()])
+      .optional()
+      .default('https://api.openweathermap.org'),
+    WEATHER_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).optional().default(5000),
+
+    // Farmer App API: public base for share links (F7.2 / F7.4 / F7.10 / F7.14). Empty = no share links.
+    APP_SHARE_BASE_URL: z
+      .union([z.literal(''), z.string().url()])
+      .optional()
+      .default(''),
+
+    // Farmer App API §6.1: push via FCM HTTP v1 (service account). Push is sent only when all three are set;
+    // otherwise pushes are only logged (in-app notifications are always stored). Never used in tests.
+    FCM_PROJECT_ID: z.string().optional().default(''),
+    FCM_CLIENT_EMAIL: z.string().optional().default(''),
+    /** PEM private key of the service account; "\n" escapes are turned into new lines. */
+    FCM_PRIVATE_KEY: z.string().optional().default(''),
+    FCM_TIMEOUT_MS: z.coerce.number().int().min(500).max(60000).optional().default(10000),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV === 'production' && !cfg.SMTP_HOST) {
       ctx.addIssue({ code: 'custom', path: ['SMTP_HOST'], message: 'SMTP_HOST is required in production' });
+    }
+    if (cfg.SMS_DRIVER === 'http' && !cfg.SMS_HTTP_URL) {
+      ctx.addIssue({ code: 'custom', path: ['SMS_HTTP_URL'], message: 'SMS_HTTP_URL is required when SMS_DRIVER=http' });
     }
   });
 

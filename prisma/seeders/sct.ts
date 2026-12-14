@@ -15,6 +15,7 @@
  */
 import { PrismaClient, type LocationLevel, type SeniorVisitRule } from '@prisma/client';
 import { MASTER_TYPES } from '../../src/modules/masters/masters.catalog';
+import { seedLegalPages } from './legal';
 
 interface SctModule {
   code: string;
@@ -500,6 +501,16 @@ export const SCT_MENUS: SctMenu[] = [
         sortOrder: 6,
         moduleCode: 'crops',
         permissions: ['crops:list'],
+      },
+      // Admin Panel A19: farmer fields Officers may edit (Officer App O4.5 / O4.6).
+      {
+        id: '5c700000-0000-4000-8000-000000000054',
+        title: 'Officer Field Permissions',
+        icon: 'user-cog',
+        route: '/masters/officer-field-permissions',
+        sortOrder: 7,
+        moduleCode: 'masters',
+        permissions: ['masters:list'],
       },
     ],
   },
@@ -1023,7 +1034,10 @@ interface TierSeed {
   seniorVisit: SeniorVisitRule;
 }
 
-/** The review's default tier capability matrix. "Farmer sales" for DSC/BSC is unclear there, so it starts off. */
+/**
+ * The review's default tier capability matrix. "Farmer sales" for DSC/BSC is unclear there, so it starts off. Senior visit
+ * requests (SCT Q216): Jr. FSC raises, Sr. FSC receives, BSC / DSC take no part. Only applied when no tier exists yet.
+ */
 export const DEFAULT_TIERS: TierSeed[] = [
   {
     code: 'DSC',
@@ -1034,7 +1048,7 @@ export const DEFAULT_TIERS: TierSeed[] = [
     canAddSubordinates: true,
     canAddFarmers: false,
     canSellToFarmers: false,
-    seniorVisit: 'RECEIVE',
+    seniorVisit: 'NONE',
   },
   {
     code: 'BSC',
@@ -1045,7 +1059,7 @@ export const DEFAULT_TIERS: TierSeed[] = [
     canAddSubordinates: true,
     canAddFarmers: false,
     canSellToFarmers: false,
-    seniorVisit: 'BOTH',
+    seniorVisit: 'NONE',
   },
   {
     code: 'SR_FSC',
@@ -1056,7 +1070,7 @@ export const DEFAULT_TIERS: TierSeed[] = [
     canAddSubordinates: true,
     canAddFarmers: true,
     canSellToFarmers: true,
-    seniorVisit: 'BOTH',
+    seniorVisit: 'RECEIVE',
   },
   {
     code: 'JR_FSC',
@@ -1080,7 +1094,17 @@ export const DEFAULT_TYPE_RULES: { list: string; name: string; route: 'OFFICER' 
 ];
 
 export async function seedSct(prisma: PrismaClient) {
-  const summary = { modules: 0, permissions: 0, menus: 0, roles: 0, tiers: 0, designations: 0, masterValues: 0, typeRules: 0 };
+  const summary = {
+    modules: 0,
+    permissions: 0,
+    menus: 0,
+    roles: 0,
+    tiers: 0,
+    designations: 0,
+    masterValues: 0,
+    typeRules: 0,
+    legalPages: 0,
+  };
   await prisma.$transaction(
     async (tx) => {
       const actions = new Map((await tx.action.findMany({ where: { deletedAt: null } })).map((a) => [a.code, a.id]));
@@ -1173,6 +1197,8 @@ export async function seedSct(prisma: PrismaClient) {
         await tx.designation.createMany({ data: DEFAULT_DESIGNATIONS.map((code, i) => ({ code, name: code, sortOrder: i + 1 })) });
         summary.designations = DEFAULT_DESIGNATIONS.length;
       }
+      // Farmer App API C21: placeholder Terms / Privacy / About pages, only into an empty table.
+      summary.legalPages = await seedLegalPages(tx);
     },
     { timeout: 60_000 },
   );
@@ -1185,7 +1211,7 @@ if (process.argv[1]?.split('\\').join('/').endsWith('prisma/seeders/sct.ts')) {
   seedSct(prisma)
     .then((s) =>
       console.log(
-        `SCT seed: ${s.modules} module(s), ${s.permissions} permission(s), ${s.menus} menu item(s), ${s.roles} role(s), ${s.tiers} tier(s), ${s.designations} designation(s), ${s.masterValues} master value(s), ${s.typeRules} ticket type rule(s) created`,
+        `SCT seed: ${s.modules} module(s), ${s.permissions} permission(s), ${s.menus} menu item(s), ${s.roles} role(s), ${s.tiers} tier(s), ${s.designations} designation(s), ${s.masterValues} master value(s), ${s.typeRules} ticket type rule(s), ${s.legalPages} legal page(s) created`,
       ),
     )
     .catch((err) => {

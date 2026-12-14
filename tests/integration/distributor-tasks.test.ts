@@ -325,6 +325,17 @@ describe('Distributor tasks: lists, exports, scope, jobs', () => {
     expect(rep.headers['content-disposition']).toMatch(/distributor-task-reports-\d{8}\.xlsx/);
   });
 
+  it('list: the newest created task first by default (not the due time)', async () => {
+    const d = await distributor(w);
+    const audience = { mode: 'SELECTED', distributorIds: [d.id] };
+    const older = await create({ title: `Older ${w.s}`, dueAt: at(48 * 60), audience });
+    const newer = await create({ title: `Newer ${w.s}`, dueAt: at(24 * 60), audience });
+    const ids = async (q = '') =>
+      (await call('get', `/distributor-tasks?distributorId=${d.id}${q}`)).body.data.map((t: { id: string }) => t.id);
+    expect(await ids()).toEqual([newer.taskId, older.taskId]);
+    expect(await ids('&sortBy=dueAt&sortOrder=desc')).toEqual([older.taskId, newer.taskId]);
+  });
+
   it('permissions and OWN scope', async () => {
     const none = await adminUser({ 'distributors:list': 'ALL' });
     expect((await call('get', '/distributor-tasks', undefined, none.session)).status).toBe(403);

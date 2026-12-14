@@ -19,12 +19,11 @@ import { seniorHistory } from './farm-visits.shared';
 import type { MyVisitRequestsQuery, RaiseVisitRequestInput } from './farm-visits.validator';
 
 /**
- * Distributor App Module 14 (D12.1–D12.8): visit requests to a senior on the requester's parent chain. Only the
+ * Distributor App Module 14 (D12.1–D12.8): visit requests to the requester's direct parent (senior). Only the
  * requester and the recipient see a request (the original recipient keeps it after hierarchy changes).
  */
 const forbidden = (message: string) => new AppError(403, 'FORBIDDEN', message);
 const NO_ACCESS = 'You do not have access to this visit request.';
-const MAX_LEVELS = 10;
 const STATUS_LABEL: Record<SeniorVisitStatus, string> = {
   PENDING: 'Pending',
   ACCEPTED: 'Accepted',
@@ -39,36 +38,29 @@ const brief = (d: { id: string; ownerName: string; businessName: string }) => ({
   firmName: d.businessName,
 });
 
-/** D12.1 — seniors who may receive a request: ancestors (nearest first) that are live, ACTIVE and RECEIVE / BOTH. */
+/**
+ * D12.1 — seniors who may receive a request: only the requester's current direct parent, when it is live, ACTIVE and its
+ * tier is RECEIVE / BOTH (SCT Q216). Higher ancestors are never offered.
+ */
 async function seniorsOf(db: Prisma.TransactionClient, distributorId: string) {
   const me = await db.distributorProfile.findUnique({
     where: { id: distributorId },
     select: { parentId: true, tier: { select: { seniorVisit: true } } },
   });
-  if (!me || (me.tier.seniorVisit !== 'RAISE' && me.tier.seniorVisit !== 'BOTH')) return [];
-  const out: { id: string; ownerName: string; businessName: string; tierName: string; isDirectParent: boolean }[] = [];
-  const seen = new Set<string>([distributorId]);
-  let next = me.parentId;
-  for (let level = 0; next && level < MAX_LEVELS && !seen.has(next); level++) {
-    seen.add(next);
-    const p = await db.distributorProfile.findUnique({
-      where: { id: next },
-      select: {
-        id: true,
-        ownerName: true,
-        businessName: true,
-        parentId: true,
-        deletedAt: true,
-        accountStatus: true,
-        tier: { select: { name: true, seniorVisit: true } },
-      },
-    });
-    if (!p) break;
-    if (!p.deletedAt && p.accountStatus === 'ACTIVE' && (p.tier.seniorVisit === 'RECEIVE' || p.tier.seniorVisit === 'BOTH'))
-      out.push({ id: p.id, ownerName: p.ownerName, businessName: p.businessName, tierName: p.tier.name, isDirectParent: level === 0 });
-    next = p.parentId;
-  }
-  return out;
+  if (!me?.parentId || (me.tier.seniorVisit !== 'RAISE' && me.tier.seniorVisit !== 'BOTH')) return [];
+  const p = await db.distributorProfile.findUnique({
+    where: { id: me.parentId },
+    select: {
+      id: true,
+      ownerName: true,
+      businessName: true,
+      deletedAt: true,
+      accountStatus: true,
+      tier: { select: { name: true, seniorVisit: true } },
+    },
+  });
+  if (!p || p.deletedAt || p.accountStatus !== 'ACTIVE' || (p.tier.seniorVisit !== 'RECEIVE' && p.tier.seniorVisit !== 'BOTH')) return [];
+  return [{ id: p.id, ownerName: p.ownerName, businessName: p.businessName, tierName: p.tier.name, isDirectParent: true }];
 }
 
 async function lockRequest(tx: Prisma.TransactionClient, id: string) {
@@ -139,7 +131,7 @@ export const seniorRequestsAppService = {
         prisma.$transaction(async (tx) => {
           const seniors = await seniorsOf(tx, distributorId);
           const senior = seniors.find((s) => s.id === input.recipientId);
-          if (!senior) throw forbidden('You can only send a visit request to a senior on your network.');
+          if (!senior) throw forbidden('You can only send a visit request to your direct senior.');
           const issues: ErrorDetail[] = [];
           if (!(await activeMaster(tx, input.purposeId, PURPOSE_LISTS.request)))
             issues.push({ field: 'body.purposeId', message: 'Choose a purpose.' });

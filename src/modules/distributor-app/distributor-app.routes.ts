@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { langOf as headerLang } from '../common-app/common-app.shared';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { authenticate } from '../../middleware/authenticate';
 import { commonSchemas, validate } from '../../middleware/validate';
@@ -86,6 +87,10 @@ import {
   type RecordFarmVisitInput,
 } from '../farm-visits/farm-visits.validator';
 import { assertApproved, distributorAppService } from './distributor-app.service';
+import { distributorNetworkRouter } from './distributor-app.network.routes';
+import { distributorAccountRouter } from './distributor-app.account.routes';
+import { distributorLearningRouter } from './learning.routes';
+import { distributorFarmersRouter } from './distributor-app.farmers.routes';
 import {
   checkMobileSchema,
   createChangeRequestSchema,
@@ -230,7 +235,7 @@ function idemKey(req: Request) {
   return r.data;
 }
 distributorAppRouter.get('/farmers', approvedOnly, validate({ query: appFarmersQuery }), async (req: Request, res: Response) => {
-  const { items, meta } = await commerceAppService.farmers(me(res), req.validatedQuery as AppFarmersQuery);
+  const { items, meta } = await commerceAppService.farmers(me(res), req.validatedQuery as AppFarmersQuery, headerLang(req));
   sendSuccess(res, items, { meta });
 });
 distributorAppRouter.get('/products', approvedOnly, validate({ query: appProductsQuery }), async (req: Request, res: Response) => {
@@ -542,3 +547,12 @@ distributorAppRouter.post(
     sendSuccess(res, r, { message: 'Visit request completed.' });
   },
 );
+
+// My Network & Subordinates (D2.1–D2.4): approved profiles only (per route).
+distributorAppRouter.use(distributorNetworkRouter);
+// D1.8 language (before approval) and D1.9 territory (approved only).
+distributorAppRouter.use(distributorAccountRouter);
+// Learning (D9.1–D9.9): approved profiles only (per route).
+distributorAppRouter.use(distributorLearningRouter);
+// Dashboard (D3.1) and farmers D4.2–D4.4: approved profiles only (per route).
+distributorAppRouter.use(distributorFarmersRouter);

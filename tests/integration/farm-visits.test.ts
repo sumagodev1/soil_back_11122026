@@ -307,7 +307,7 @@ describe('Distributor app: farm visits (D11)', () => {
 });
 
 describe('Distributor app: visit requests to seniors (D12)', () => {
-  it('recipients are the parent chain; raise, accept, complete; party and state checks', async () => {
+  it('recipients are the direct parent; raise, accept, complete; party and state checks', async () => {
     const parent = await dist();
     const child = await dist();
     const stranger = await dist();
@@ -326,7 +326,7 @@ describe('Distributor app: visit requests to seniors (D12)', () => {
     });
     const outside = await as(child.session!).post('/distributor/visit-requests', body({ recipientId: stranger.id }));
     expect(outside.status).toBe(403);
-    expect(outside.body.error.message).toBe('You can only send a visit request to a senior on your network.');
+    expect(outside.body.error.message).toBe('You can only send a visit request to your direct senior.');
     const past = await as(child.session!).post('/distributor/visit-requests', body({ preferredDate: day(-1), purposeId: randomUUID() }));
     expect(past.body.error.details).toEqual([
       { field: 'body.purposeId', message: 'Choose a purpose.' },
@@ -384,6 +384,42 @@ describe('Distributor app: visit requests to seniors (D12)', () => {
     const adminDetail = await get<{ history: unknown[]; rejectReason: string | null }>(`/distributor-visit-requests/${third}`);
     expect(adminDetail.rejectReason).toBe('Busy with the harvest season.');
   });
+  it('only the live, active direct parent whose tier may receive (Q216); never a higher senior', async () => {
+    const grand = await dist();
+    const parent = await dist();
+    const child = await dist();
+    await prisma.distributorProfile.update({ where: { id: parent.id }, data: { parentId: grand.id } });
+    await prisma.distributorProfile.update({ where: { id: child.id }, data: { parentId: parent.id } });
+    const recipients = async () =>
+      ((await as(child.session!).get('/distributor/visit-requests/recipients')).body.data as { distributorId: string }[]).map(
+        (x) => x.distributorId,
+      );
+    expect(await recipients()).toEqual([parent.id]);
+    const toGrand = await as(child.session!).post('/distributor/visit-requests', {
+      recipientId: grand.id,
+      purposeId: requestPurposeId,
+      preferredDate: day(2),
+      villageId: w.village.id,
+      description: 'Please meet the onion growers group.',
+    });
+    expect(toGrand.status).toBe(403);
+    expect(toGrand.body.error.message).toBe('You can only send a visit request to your direct senior.');
+
+    // Direct parent not ACTIVE / deleted → nobody (the grandparent is not offered instead).
+    await prisma.distributorProfile.update({ where: { id: parent.id }, data: { accountStatus: 'SUSPENDED' } });
+    expect(await recipients()).toEqual([]);
+    await prisma.distributorProfile.update({ where: { id: parent.id }, data: { accountStatus: 'ACTIVE', deletedAt: new Date() } });
+    expect(await recipients()).toEqual([]);
+    await prisma.distributorProfile.update({ where: { id: parent.id }, data: { deletedAt: null } });
+
+    // Parent's tier may not receive (NONE) → nobody.
+    const noneTier = await prisma.tier.create({
+      // Inactive so it does not count toward the products test's 50-active-tier limit.
+      data: { code: `TN_${uid().toUpperCase()}`, name: `No visits ${uid()}`, areaLevel: 'DISTRICT', seniorVisit: 'NONE', isActive: false },
+    });
+    await prisma.distributorProfile.update({ where: { id: parent.id }, data: { tierId: noneTier.id } });
+    expect(await recipients()).toEqual([]);
+  });
 });
 
 describe('Admin Panel: farm visits, requests, exports, scope; farmer Visits tab', () => {
@@ -436,6 +472,17 @@ describe('Admin Panel: farm visits, requests, exports, scope; farmer Visits tab'
     expect((await api().get(`${P}/farm-visits/export?format=csv`).set(bearer(viewer.session.token))).status).toBe(403);
     const nobody = await adminUser({});
     expect((await api().get(`${P}/farm-visits`).set(bearer(nobody.session.token))).status).toBe(403);
+  });
+
+  it('Farmer Visit Requests list: the newest scheduled request first by default (not the visit date)', async () => {
+    const d = await dist();
+    const [f1, f2] = [await farmerOf(d), await farmerOf(d)];
+    const older = (await as(f1.session).post('/farmer/visits', { visitDate: day(3) })).body.data.visitId as string;
+    const newer = (await as(f2.session).post('/farmer/visits', { visitDate: day(1) })).body.data.visitId as string;
+    const ids = async (q = '') =>
+      (await call('get', `/farmer-visit-requests?distributorId=${d.id}${q}`)).body.data.map((x: { id: string }) => x.id);
+    expect(await ids()).toEqual([newer, older]);
+    expect(await ids('&sortBy=visitDate&sortOrder=desc')).toEqual([older, newer]);
   });
 
   it('farmer Visits tab: each part needs its own list permission', async () => {

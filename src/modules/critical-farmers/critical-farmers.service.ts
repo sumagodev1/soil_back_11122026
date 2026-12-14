@@ -164,10 +164,10 @@ async function listWhere(access: AccessContext, key: string, q: CriticalFarmersQ
 }
 const order = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.FarmerPriorityRecordOrderByWithRelationInput[] =>
   q.sortBy === 'priority'
-    ? [{ priority: q.sortOrder }, { lastActivityAt: 'desc' }, { farmerId: 'asc' }]
+    ? [{ priority: q.sortOrder }, { lastActivityAt: 'desc' }, { farmerId: 'desc' }]
     : q.sortBy === 'markedAt'
-      ? [{ markedAt: q.sortOrder }, { farmerId: 'asc' }]
-      : [{ lastActivityAt: q.sortOrder }, { farmerId: 'asc' }];
+      ? [{ markedAt: q.sortOrder }, { farmerId: 'desc' }]
+      : [{ lastActivityAt: q.sortOrder }, { farmerId: 'desc' }];
 
 async function lockFarmerPriority(tx: Prisma.TransactionClient, farmerId: string) {
   await tx.$queryRaw`SELECT id FROM sct_farmer_profiles WHERE id = ${farmerId}::uuid FOR UPDATE`;

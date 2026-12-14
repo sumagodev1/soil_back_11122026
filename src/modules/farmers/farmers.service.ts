@@ -183,7 +183,7 @@ export const farmersService = {
     const where = await listWhere(access, q, 'farmers:list');
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
-      prisma.farmerProfile.findMany({ where, include, orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'asc' }], skip, take }),
+      prisma.farmerProfile.findMany({ where, include, orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }], skip, take }),
       prisma.farmerProfile.count({ where }),
     ]);
     const [users, paths, since] = await Promise.all([
@@ -332,6 +332,10 @@ export const farmersService = {
       );
       // A new mobile number signs the farmer out everywhere.
       const sessionsEnded = mobileChanged ? await endSessions(f.userId, tx) : 0;
+      // Q82 / Q158: the farmer-app login row of the old number goes too, so the old number (a recycled SIM) no longer
+      // opens this farmer's account. The next login on the new number finds the farmer by mobile and records it again.
+      if (mobileChanged && f.userId)
+        await tx.appAccount.deleteMany({ where: { app: 'FARMER', userId: f.userId, NOT: { mobile: input.mobile! } } });
       await auditService.log(
         {
           actorId: access.userId,

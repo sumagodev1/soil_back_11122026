@@ -812,7 +812,9 @@ describe('Admin Panel: list, counts, export, type rules, farmer tab, OWN scope',
     const list = async (q: string, s?: Session) =>
       (await call('get', `/support-tickets?limit=100&${q}`, undefined, s)).body.data.map((x: { id: string }) => x.id);
 
-    expect(await list(`farmerId=${f.id}`)).toEqual(expect.arrayContaining([a.ticketId, b.ticketId]));
+    // Default order: newest ticket first (b was raised after a).
+    expect(await list(`farmerId=${f.id}`)).toEqual([b.ticketId, a.ticketId]);
+    expect(await list(`farmerId=${f.id}&sortBy=createdAt&sortOrder=asc`)).toEqual([a.ticketId, b.ticketId]);
     expect(await list(`farmerId=${f.id}&requestType=COMPLAINT`)).toEqual([b.ticketId]);
     expect(await list(`farmerId=${f.id}&typeId=${c.query.id}`)).toEqual([a.ticketId]);
     expect(await list(`farmerId=${f.id}&route=CENTRAL`)).toHaveLength(2);
@@ -1043,10 +1045,14 @@ describe('Auto-close job and the Admin Panel inbox', () => {
       'CROSS_AREA_SALE_ALERT_ADMIN', // step 19
       'DEALER_ENQUIRY_ADMIN', // step 19
       'DISTRIBUTOR_QUERY_ADMIN',
+      'DISTRIBUTOR_SUBORDINATE_ADDED_ADMIN', // Distributor App D2.4
       'DISTRIBUTOR_TASK_REPORT_ADMIN', // step 18a
+      'FARMER_ASSIGNMENT_CHANGED_ADMIN', // Farmer App profile (F2.2 / F2.5 / F2.6)
       'FARMER_SALE_AREA_ALERT_ADMIN', // step 17
       'FARM_VISIT_LOCATION_MISMATCH_ADMIN', // step 18b
+      'NEW_FARMER_ADMIN', // Q112: farmer self-registration (F1.3)
       'OFFICER_TASK_OVERDUE_ADMIN', // step 18a
+      'ORDER_AWAITING_RESPONSE_ADMIN', // Q194: unanswered Company orders
       'REPEATED_COMPLAINT_ADMIN',
       'REPORT_EXPORT_FAILED_ADMIN', // step 20
       'REPORT_EXPORT_READY_ADMIN', // step 20

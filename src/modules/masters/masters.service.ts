@@ -54,7 +54,7 @@ export const mastersService = {
         ...(q.status ? { isActive: q.status === 'active' } : {}),
         ...(q.search ? { name: { contains: q.search, mode: 'insensitive' } } : {}),
       },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      orderBy: q.sort === 'newest' ? [{ createdAt: 'desc' }, { id: 'desc' }] : [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
   },
 

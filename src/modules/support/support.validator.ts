@@ -58,7 +58,8 @@ const ticketFilters = {
 };
 const ticketSort = ['createdAt', 'lastMessageAt'] as const;
 
-export const ticketsQuery = listQuerySchema(ticketSort, 'lastMessageAt', ticketFilters).refine(fromBeforeTo, fromBeforeToIssue);
+/** Default order: newest ticket first (createdAt desc); sortBy=lastMessageAt sorts by the latest message. */
+export const ticketsQuery = listQuerySchema(ticketSort, 'createdAt', ticketFilters).refine(fromBeforeTo, fromBeforeToIssue);
 export type TicketsQuery = z.infer<typeof ticketsQuery>;
 
 export const exportTicketsQuery = z
@@ -70,7 +71,7 @@ export const exportTicketsQuery = z
       .optional()
       .transform((v) => v || undefined),
     ...ticketFilters,
-    sortBy: z.enum(ticketSort).default('lastMessageAt'),
+    sortBy: z.enum(ticketSort).default('createdAt'),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
     format: z.enum(['csv'], 'Only format=csv is available'),
   })

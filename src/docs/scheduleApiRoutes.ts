@@ -16,6 +16,7 @@ import {
   monitoringQuery,
   remarkSchema,
 } from '../modules/schedules/schedules.validator';
+import { harvestSchema } from '../modules/farmer-app/farm-extra.validator';
 import type { RouteDoc } from './apiRoutes';
 
 /**
@@ -31,6 +32,13 @@ const REMARK =
   'Follow-up remark, 10–500 characters after trimming (422 body.body otherwise). Remarks are immutable and never shown to the farmer. Audited as ACTIVITY_REMARK_ADDED.';
 const ACTIVITY_REMARK = `${REMARK} Body { body, alertId? }. With alertId (the activity was opened from that alert, e.g. a Late Registration alert): an alert of the same plantation (422 body.alertId otherwise) that is not closed (409); the remark is linked to it and it moves OPEN → FOLLOWED_UP. Without alertId the remark is linked to the activity's own open alert, if any. The activity's own OPEN alerts become FOLLOWED_UP too. A superseded activity: 409.`;
 const ID = '00000000-0000-4000-8000-000000000000';
+/** Farmer App API doc names (group "farm"): accepted request aliases, rewritten before validation when the existing key is absent. */
+const FARM_ALIASES =
+  'Doc names also accepted: farmName (= name), location { latitude, longitude } or null (= latitude / longitude), villageText (accepted and ignored: the farm uses villageId or your registered village). Sending a doc name together with its existing name → 422 (unknown key). The response carries farmId, farmName, village { id, name, path }, villageText null, location, activePlantations (count), remainingArea and areaUnitId / irrigationSourceId / soilTypeId next to the existing fields.';
+const IDEMPOTENCY =
+  '🔒 Optional header Idempotency-Key (1–64 characters, 422 headers.Idempotency-Key otherwise): the same key with the same body replays the first successful response without doing anything again; the same key with another body → 409 DUPLICATE_SUBMISSION; while the first request is still running → 409 CONFLICT. A failed request (any non-2xx) frees the key. Keys are kept 30 days.';
+const PLANTATION_EXTRAS =
+  'Doc fields next to the existing ones: plantationId, varietyId, varietyText, otherDetails (= remarks), photos [{ fileKey, url }] (url signed on the details / harvest responses, null in lists), scheduleAssigned, scheduleVersion, scheduleProgress { completed, missed, dueToday, upcoming, total }, canDelete (no activity completed), canHarvest (ACTIVE).';
 
 export const scheduleApiRoutes: RouteDoc[] = [
   // ── Farmer app ─────────────────────────────────────────────────────────────
@@ -49,7 +57,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/farms',
     tag: 'Farmer App',
     summary: 'My farms with their plantations',
-    description: FARMER_APP,
+    description: `${FARMER_APP} Each farm also carries farmId, farmName, village { id, name, path }, villageText (always null), location { latitude, longitude } | null, activePlantations (number of ACTIVE plantations), remainingArea (total area − ACTIVE plantation area, never below 0) and areaUnitId / irrigationSourceId / soilTypeId (edit prefill). ${PLANTATION_EXTRAS}`,
     auth: 'bearer',
     response: 'Farm[]!',
   },
@@ -59,7 +67,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     tag: 'Farmer App',
     status: 201,
     summary: 'Add a farm',
-    description: `${FARMER_APP} Name 2–40 characters, unique among your live farms (409, case-insensitive). Village defaults to your registered village. GPS: both or neither. Total area > 0, ≤ 9,999, 2 decimals. Area unit (land_unit), irrigation source and soil type are master values (422 when not in the list). At most Settings → farms.maxPerFarmer live farms (422 field "body").`,
+    description: `${FARMER_APP} Name 2–40 characters, unique among your live farms (409, case-insensitive). Village defaults to your registered village. GPS: both or neither. Total area > 0, ≤ 9,999, 2 decimals. Area unit (land_unit), irrigation source and soil type are master values (422 when not in the list). At most Settings → farms.maxPerFarmer live farms (422 field "body" "You can add up to <n> farms"); 0 (the default) = no limit. ${FARM_ALIASES}`,
     auth: 'bearer',
     body: farmSchema,
     response: 'Farm',
@@ -70,7 +78,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/farms/{id}',
     tag: 'Farmer App',
     summary: 'Edit a farm (only the fields sent)',
-    description: `${FARMER_APP} Same rules as adding; the total area may not drop below the area of the farm's ACTIVE plantations (422 body.totalArea). villageId null = your registered village.`,
+    description: `${FARMER_APP} Same rules as adding; the total area may not drop below the area of the farm's ACTIVE plantations (422 body.totalArea). villageId null = your registered village. ${FARM_ALIASES}`,
     auth: 'bearer',
     body: updateFarmSchema,
     response: 'Farm',
@@ -81,16 +89,16 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/farms/{id}',
     tag: 'Farmer App',
     summary: 'Delete a farm (soft delete)',
-    description: `${FARMER_APP} 409 while the farm has plantations (any status).`,
+    description: `${FARMER_APP} 409 while the farm has plantations (any status). 200 data: { farmId } (the deleted farm).`,
     auth: 'bearer',
-    response: 'null',
+    response: 'FarmDeleted',
   },
   {
     method: 'get',
     path: '/farmer/plantations',
     tag: 'Farmer App',
     summary: 'My plantations (live), newest plantation date first',
-    description: `${FARMER_APP} Each with counts (upcoming, dueToday, completed, missed) and compliancePercent.`,
+    description: `${FARMER_APP} Each with counts (upcoming, dueToday, completed, missed) and compliancePercent. ${PLANTATION_EXTRAS}`,
     auth: 'bearer',
     query: plantationsQuery,
     response: 'Plantation[]!',
@@ -101,7 +109,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     tag: 'Farmer App',
     status: 201,
     summary: 'Register a plantation: its schedule is generated in the same transaction',
-    description: `${FARMER_APP} The farm must be yours; crop active; variety of that crop (or typed, not both); season a master value. Plantation date ≤ today + 30 days and ≥ today − the published schedule's duration (1,095 days without one; perennial crops of the Crop Master at least 1,095 days) (422 body.plantationDate). Area > 0, 2 decimals; the ACTIVE plantations of the farm may not exceed the farm area (422 body.area "Plantation area exceeds available farm area"). The same crop + variety + season ACTIVE on the farm: 409. 1–3 PLANTATION_PHOTO uploads. Generation: due = plantation date + day offset, window end = due + completion window; activities whose window ended before today are MISSED (missed before registration): the plantation is a late registration, a LATE_REGISTRATION alert is raised and the Officer gets LATE_REGISTRATION_OFFICER. The farmer gets SCHEDULE_CREATED. A crop without a published schedule: scheduleAssigned false and a NO_SCHEDULE alert (the schedule is generated when one is published). Response message (and data.message): "Plantation registered successfully. Your crop schedule has been created." or, without a schedule, "Schedule for this crop will be available soon." (still 201). Registration holds the crop row, so a schedule published at the same moment is always applied to the new plantation. Audited as PLANTATION_REGISTERED.`,
+    description: `${FARMER_APP} The farm must be yours; crop active; variety of that crop (or typed, not both); season a master value. Plantation date ≤ today + 30 days and ≥ today − the published schedule's duration (1,095 days without one; perennial crops of the Crop Master at least 1,095 days) (422 body.plantationDate). Area > 0, 2 decimals; the ACTIVE plantations of the farm may not exceed the farm area (422 body.area "Plantation area exceeds available farm area"). The same crop + variety + season ACTIVE on the farm: 409. 1–3 PLANTATION_PHOTO uploads. Generation: due = plantation date + day offset, window end = due + completion window; activities whose window ended before today are MISSED (missed before registration): the plantation is a late registration, a LATE_REGISTRATION alert is raised and the Officer gets LATE_REGISTRATION_OFFICER. The farmer gets SCHEDULE_CREATED. A crop without a published schedule: scheduleAssigned false and a NO_SCHEDULE alert (the schedule is generated when one is published). Response message (and data.message): "Plantation registered successfully. Your crop schedule has been created." or, without a schedule, "Schedule for this crop will be available soon." (still 201). Registration holds the crop row, so a schedule published at the same moment is always applied to the new plantation. Audited as PLANTATION_REGISTERED. Doc names also accepted: plantationArea (= area), otherDetails (= remarks); sending both names → 422. ${IDEMPOTENCY}`,
     auth: 'bearer',
     body: plantationSchema,
     response: 'PlantationRegistered',
@@ -119,7 +127,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/plantations/{id}',
     tag: 'Farmer App',
     summary: 'One of my plantations with its counts',
-    description: FARMER_APP,
+    description: `${FARMER_APP} ${PLANTATION_EXTRAS}`,
     auth: 'bearer',
     response: 'Plantation',
   },
@@ -128,25 +136,27 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/plantations/{id}/harvest',
     tag: 'Farmer App',
     summary: 'Mark a plantation harvested',
-    description: `${FARMER_APP} Missed marking and reminders stop. Activities not yet due (due after the harvest day) no longer apply: they are superseded (kept as history, never counted). Activities already due stay pending: Due Today until their window ends, then reported Missed. Already harvested: 409.`,
+    description: `${FARMER_APP} Missed marking and reminders stop. Activities not yet due (due after the harvest day) no longer apply: they are superseded (kept as history, never counted). Activities already due stay pending: Due Today until their window ends, then reported Missed. Already harvested: 409. Optional body { harvestDate: YYYY-MM-DD (IST) }: today when omitted; not in the future (422 body.harvestDate "The harvest date cannot be in the future") and not before the plantation date (422 "The harvest date cannot be before the plantation date"). An earlier date: harvestedAt = 00:00 IST of that day and pending activities due after it are superseded (MISSED / COMPLETED rows stay). ${PLANTATION_EXTRAS}`,
     auth: 'bearer',
+    body: harvestSchema,
     response: 'Plantation',
+    example: { harvestDate: '2026-12-01' },
   },
   {
     method: 'delete',
     path: '/farmer/plantations/{id}',
     tag: 'Farmer App',
     summary: 'Delete a plantation (soft delete)',
-    description: `${FARMER_APP} 409 "This plantation has schedule records. Please contact your Officer." once any activity is completed. Its open alerts close.`,
+    description: `${FARMER_APP} 409 "This plantation has schedule records. Please contact your Officer." once any activity is completed. Its open alerts close. 200 data: { plantationId } (the deleted plantation).`,
     auth: 'bearer',
-    response: 'null',
+    response: 'PlantationDeleted',
   },
   {
     method: 'get',
     path: '/farmer/schedule',
     tag: 'Farmer App',
     summary: 'My schedule activities (by due date)',
-    description: `${FARMER_APP} ${STATUS} Titles in the farmer's language (English fallback).`,
+    description: `${FARMER_APP} ${STATUS} Titles in the farmer's language (English fallback). Unpaged; GET /farmer/schedule/activities is the paged list. Items also carry dayNumber (= dayOffset), cropName, plantationName ("<crop> – <farm>") and plantation.name / plantation.cropName.`,
     auth: 'bearer',
     query: scheduleQuery,
     response: 'FarmerScheduleItem[]!',
@@ -156,7 +166,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/schedule/activities/{id}',
     tag: 'Farmer App',
     summary: 'One activity with its completion form',
-    description: `${FARMER_APP} formFields, instructions and labels in the farmer's language (English fallback); minPhotos 1 when a photo is required, else 0; maxPhotos 3; canComplete follows the completion rules; products: the SCT products linked to the activity [{ id, name }] (name in the farmer's language); officer: the farmer's Officer { name, mobile } for "Call Officer", or null.`,
+    description: `${FARMER_APP} formFields, instructions and labels in the farmer's language (English fallback); minPhotos 1 when a photo is required, else 0; maxPhotos 3; canComplete follows the completion rules; products: the SCT products linked to the activity [{ id, name }] (name in the farmer's language); officer: the farmer's Officer { name, mobile, phone } for "Call Officer", or null (mobile / phone null when Settings → schedule.showOfficerPhone is off). Doc fields: dayNumber, cropName, plantationName, titleI18n / instructionsI18n ({ en, mr?, hi? }), attachments [{ fileKey, fileName, mimeType, url }] (the schedule attachment), linkedProducts [{ productId, name, imageUrl }], completion { formData, photos [{ fileKey, url }], note, completedAt, completedLate } once COMPLETED (else null), missedOn (YYYY-MM-DD) when MISSED (else null).`,
     auth: 'bearer',
     response: 'FarmerActivityDetail',
   },
@@ -165,7 +175,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     path: '/farmer/schedule/activities/{id}/complete',
     tag: 'Farmer App',
     summary: 'Complete an activity',
-    description: `${FARMER_APP} Only a PENDING activity of an ACTIVE plantation (not superseded). Before the due date: 409 "This activity is scheduled for <DD/MM/YYYY>. You can complete it on or after that date." unless Settings allow early completion. After the window (or a MISSED activity): 409 "The completion window for this activity has ended." unless Settings allow late submission (then completedLate true; a MISSED activity's alert closes). formData is checked against the template fields: required, NUMBER a finite number, DROPDOWN one of the option values, unknown keys refused (422 body.formData.<key>). ACTIVITY_PROOF_PHOTO uploads: 1–3 when a photo is required, else 0–3 (422 body.photoFileKeys). Completing twice: 409. Offline sync: submittedAtDevice (ISO date-time, when Submit was tapped) counts when it is not in the future (≤ now + 5 minutes), not before the plantation was registered, its IST date is within [due date, window end], and the request arrives at most 7 days (OFFLINE_SYNC_DAYS, default to confirm) after the window end: the activity is completed on time (completedLate false, completedAt = submittedAtDevice), even if the Missed job already marked it MISSED (its alert closes "Completed offline in time"). Otherwise the server time decides. The plantation row is locked before the activity, and the row is re-checked (409 "This activity changed. Reload it and try again." when a correction changed it meanwhile). The Officer gets ACTIVITY_COMPLETED_OFFICER. Audited as ACTIVITY_COMPLETED.`,
+    description: `${FARMER_APP} Only a PENDING activity of an ACTIVE plantation (not superseded). Before the due date: 409 "This activity is scheduled for <DD/MM/YYYY>. You can complete it on or after that date." unless Settings allow early completion. After the window (or a MISSED activity): 409 "The completion window for this activity has ended." unless Settings allow late submission (then completedLate true; a MISSED activity's alert closes). formData is checked against the template fields: required, NUMBER a finite number, DROPDOWN one of the option values, unknown keys refused (422 body.formData.<key>). ACTIVITY_PROOF_PHOTO uploads: 1–3 when a photo is required, else 0–3 (422 body.photoFileKeys). Completing twice: 409. Online only (SCT Q140): completedAt is always the server time, and the server's IST date decides the early / window / late checks. submittedAtDevice (ISO date-time) is still accepted from older app builds and ignored. The plantation row is locked before the activity, and the row is re-checked (409 "This activity changed. Reload it and try again." when a correction changed it meanwhile). The Officer gets ACTIVITY_COMPLETED_OFFICER. Audited as ACTIVITY_COMPLETED. ${IDEMPOTENCY}`,
     auth: 'bearer',
     body: completeSchema,
     response: 'CompletionResult',
@@ -227,7 +237,7 @@ export const scheduleApiRoutes: RouteDoc[] = [
     tag: 'Schedule Monitoring',
     summary: 'Missed & Late Registration queue',
     description:
-      'Types: MISSED_ACTIVITY (raised by the 00:00 IST Missed marking, one per activity), LATE_REGISTRATION (a plantation registered with activities already past their window; missedCount = how many), NO_SCHEDULE (a plantation of a crop without a published schedule). Status OPEN → FOLLOWED_UP (a remark) → CLOSED; default OPEN,FOLLOWED_UP. from / to: created date (IST). Oldest first by default. OWN scope of schedule_alerts:list: farmers you created.',
+      'Types: MISSED_ACTIVITY (raised by the 00:00 IST Missed marking, one per activity), LATE_REGISTRATION (a plantation registered with activities already past their window; missedCount = how many), NO_SCHEDULE (a plantation of a crop without a published schedule). Status OPEN → FOLLOWED_UP (a remark) → CLOSED; default OPEN,FOLLOWED_UP. from / to: created date (IST). Newest first by default (sortBy createdAt, sortOrder desc); sortBy missedCount also allowed. OWN scope of schedule_alerts:list: farmers you created.',
     auth: 'bearer',
     permissions: ['schedule_alerts:list'],
     query: alertsQuery,

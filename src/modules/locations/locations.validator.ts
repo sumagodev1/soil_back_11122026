@@ -19,9 +19,9 @@ const code = z
  * GET /locations. `parentId` = children of that location; `parentId=root` = top level (States).
  * `ancestorId` = everything below that location at any depth (a State's Districts, under a Division or not);
  * an unknown or malformed id gives an empty list, not an error.
- * `deleted=true` lists deleted locations (needs locations:delete).
+ * `deleted=true` lists deleted locations (needs locations:delete). Default order: newest first (createdAt desc).
  */
-export const listLocationsQuery = listQuerySchema(['name', 'createdAt', 'code'] as const, 'name', {
+export const listLocationsQuery = listQuerySchema(['name', 'createdAt', 'code'] as const, 'createdAt', {
   parentId: z.union([z.literal('root'), z.uuid('Invalid parent id')]).optional(),
   ancestorId: z.string().trim().max(100).optional(),
   level: z.enum(LOCATION_LEVELS).optional(),
@@ -69,9 +69,34 @@ export const updateLocationSchema = z
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Provide a field to change' })
   .refine(pair, PAIR_MSG);
 
+/**
+ * POST /locations/path: one Village with its whole path, by NAMES (the 8 import-template columns).
+ * Division empty or left out = the District sits directly under the State.
+ */
+export const createLocationPathSchema = z
+  .strictObject({
+    state: name,
+    division: z
+      .string()
+      .trim()
+      .max(100)
+      .refine((v) => !v || v.length >= 2, 'Name must be at least 2 characters')
+      .transform((v) => v || null)
+      .nullable()
+      .optional(),
+    district: name,
+    taluka: name,
+    village: name,
+    villageCode: code,
+    latitude,
+    longitude,
+  })
+  .refine(pair, PAIR_MSG);
+
 export const locationStatusSchema = z.strictObject({ isActive: z.boolean() });
 
 export type ListLocationsQuery = z.infer<typeof listLocationsQuery>;
 export type LocationOptionsQuery = z.infer<typeof locationOptionsQuery>;
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 export type UpdateLocationInput = z.infer<typeof updateLocationSchema>;
+export type CreateLocationPathInput = z.infer<typeof createLocationPathSchema>;

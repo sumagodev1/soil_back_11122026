@@ -43,6 +43,27 @@ export const TEMPLATE_EVENTS: TemplateEvent[] = [
     title: 'Your account is active',
     message: 'Welcome {{name}}! Your distributor account {{code}} is active. You can now use the app.',
   },
+  // Distributor App D2.4 (My Network): a subordinate added from the app, and its first activation.
+  {
+    code: 'DISTRIBUTOR_SUBORDINATE_ADDED_ADMIN',
+    app: 'ADMIN',
+    name: 'Subordinate added from the app (Admin Panel)',
+    description:
+      'Sent to administrators who can list, open AND activate Distributors (and every Super Admin) when a Distributor adds a subordinate in the app (Pending Activation). Deep link DISTRIBUTOR { distributorId }.',
+    placeholders: ['parentName', 'parentCode', 'name', 'code', 'role'],
+    title: 'Subordinate added: {{code}}',
+    message: '{{parentName}} ({{parentCode}}) added {{name}} as {{role}} ({{code}}). Assign areas and activate the account.',
+  },
+  {
+    code: 'DISTRIBUTOR_SUBORDINATE_ACTIVATED',
+    app: 'DISTRIBUTOR',
+    name: 'New subordinate activated',
+    description:
+      'Sent to the parent Distributor (linked active user, account Active, login on) when an administrator activates a Pending Activation subordinate. Deep link MY_NETWORK.',
+    placeholders: ['name', 'code', 'role'],
+    title: 'New subordinate activated',
+    message: '{{name}} ({{role}}, {{code}}) is now active in your network.',
+  },
   {
     code: 'DISTRIBUTOR_APPROVED',
     app: 'DISTRIBUTOR',
@@ -449,6 +470,26 @@ export const TEMPLATE_EVENTS: TemplateEvent[] = [
     message: '{{buyerName}}: {{event}} {{orderNo}} with SCT Vedic Main Company.',
   },
   {
+    code: 'ORDER_AWAITING_RESPONSE',
+    app: 'DISTRIBUTOR',
+    name: 'Order awaiting your response (supplier)',
+    description:
+      'Sent once a day to the supplier Distributor while an order placed with them is still Submitted (not accepted or rejected) after Settings → orders.supplierReminderDays days. Opens the order received.',
+    placeholders: ['orderNo', 'buyerName', 'days'],
+    title: 'Order {{orderNo}} awaits your response',
+    message: '{{buyerName}} placed order {{orderNo}} {{days}} days ago. Please accept or reject it.',
+  },
+  {
+    code: 'ORDER_AWAITING_RESPONSE_ADMIN',
+    app: 'ADMIN',
+    name: 'Company order awaiting response (Admin Panel)',
+    description:
+      'Sent once a day to administrators who can list AND open the order (and every Super Admin) while an order placed with SCT Vedic Main Company is still Submitted after Settings → orders.supplierReminderDays days.',
+    placeholders: ['orderNo', 'buyerName', 'days'],
+    title: 'Order {{orderNo}} awaits a response',
+    message: '{{buyerName}} placed order {{orderNo}} with SCT Vedic Main Company {{days}} days ago. Please accept or reject it.',
+  },
+  {
     code: 'FARMER_SALE_AREA_ALERT_ADMIN',
     app: 'ADMIN',
     name: 'Farmer sale outside area (Admin Panel)',
@@ -846,6 +887,38 @@ export const TEMPLATE_EVENTS: TemplateEvent[] = [
     title: 'Your report is ready',
     message: '{{title}} is ready to download.',
   },
+  // ── Farmer App API ──────────────────────────────────────────────────────────────────────────
+  {
+    code: 'EDU_CONTENT_PENDING',
+    app: 'FARMER',
+    name: 'Educational content pending',
+    description:
+      'Sent to farmers with pending mandatory videos / articles every Settings → Farmer education → reminder days, at the reminder time; stops once everything is done. Deep link EDU_CONTENT { tab: VIDEOS | ARTICLES }.',
+    placeholders: ['name', 'videos', 'articles'],
+    title: 'Educational Content Pending',
+    message:
+      'You have {{videos}} educational videos and {{articles}} articles pending. Please watch all videos completely and read all articles.',
+  },
+  {
+    code: 'FARMER_ASSIGNMENT_CHANGED_ADMIN',
+    app: 'ADMIN',
+    name: 'Farmer changed Officer / Distributor (Admin Panel)',
+    description:
+      'Sent to administrators who can list AND open the farmer (OWN holders when they created the farmer; and every Super Admin) when a farmer changes their Officer or Distributor in the Farmer App. Deep link FARMER { farmerId }.',
+    placeholders: ['farmerName', 'farmerCode', 'kind', 'fromName', 'toName'],
+    title: '{{farmerCode}} changed {{kind}}',
+    message: '{{farmerName}} ({{farmerCode}}) changed their {{kind}} from {{fromName}} to {{toName}} in the Farmer App.',
+  },
+  {
+    code: 'NEW_FARMER_ADMIN',
+    app: 'ADMIN',
+    name: 'Farmer registered in the app (Admin Panel)',
+    description:
+      'Sent to administrators who can list AND open farmers (ALL scope) and every Super Admin when a farmer completes self-registration in the Farmer App (F1.3). Mobile masked. Deep link FARMER { farmerId }.',
+    placeholders: ['farmerName', 'farmerCode', 'mobile', 'village', 'district'],
+    title: 'New farmer registered: {{farmerName}}',
+    message: '{{farmerName}} ({{farmerCode}}, mobile {{mobile}}) from {{village}}, {{district}} registered in the Farmer App.',
+  },
 ];
 
 export const EVENT_BY_CODE = new Map(TEMPLATE_EVENTS.map((e) => [e.code, e]));
@@ -906,6 +979,8 @@ export const LINK_SCREENS: Record<NotificationApp, string[]> = {
     'AREA_ALERT',
     'DEALER_ENQUIRY',
     'REPORT_EXPORT',
+    // Farmer App API F2.2 / F2.5 / F2.6: FARMER { farmerId } → /farmers/:farmerId.
+    'FARMER',
   ],
 };
 

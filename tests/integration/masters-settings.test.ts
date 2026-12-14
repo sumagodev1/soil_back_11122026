@@ -41,6 +41,25 @@ describe('Master lists API (SCT)', () => {
     expect(await prisma.auditLog.count({ where: { entityId: id, action: { startsWith: 'MASTER_VALUE_' } } })).toBe(3);
   });
 
+  it('sort=newest lists the newest value first; the default keeps the list order (dropdowns)', async () => {
+    const admin = await superAdmin();
+    const s = uid();
+    const add = async (name: string, sortOrder: number) =>
+      (await api().post(`${P}/masters/season`).set(bearer(admin.token)).send({ name, sortOrder })).body.data.id as string;
+    const first = await add(`Order A ${s}`, 1);
+    const second = await add(`Order B ${s}`, 2);
+    const ids = async (query: Record<string, string>) =>
+      (
+        await api()
+          .get(`${P}/masters/season`)
+          .query({ search: s, ...query })
+          .set(bearer(admin.token))
+      ).body.data.map((v: { id: string }) => v.id);
+    expect(await ids({ sort: 'newest' })).toEqual([second, first]);
+    expect(await ids({})).toEqual([first, second]);
+    expect((await api().get(`${P}/masters/season`).query({ sort: 'name' }).set(bearer(admin.token))).status).toBe(422);
+  });
+
   it('uses the RBAC permissions', async () => {
     const reader = await createUser({ 'masters:list': 'ALL' });
     expect((await api().get(`${P}/masters/season`).set(bearer(reader.token))).status).toBe(200);
@@ -64,24 +83,27 @@ describe('Settings API (SCT)', () => {
     expect(byKey.get('otp.validityMinutes')).toBe(5);
     expect(byKey.get('schedule.reminderTime')).toBe('07:00');
     expect(byKey.get('billing.poiPrefix')).toBe('POI');
+    // Managed in Masters → Officer Field Permissions: not listed here.
+    expect(byKey.has('officer.farmerEditableFields')).toBe(false);
   });
 
   it('checks type and range, audits with the reason, and goes back to the default', async () => {
     const admin = await superAdmin();
     const put = (value: unknown, reason?: string) =>
       api().put(`${P}/settings/farms.maxPerFarmer`).set(bearer(admin.token)).send({ value, reason });
-    expect((await put(0)).status).toBe(400);
+    expect((await put(-1)).status).toBe(400);
+    expect((await put(101)).status).toBe(400);
     expect((await put('12')).status).toBe(400);
     expect((await put(12.5)).status).toBe(400);
     const saved = await put(12, 'Large growers');
-    expect(saved.body.data).toMatchObject({ value: 12, default: 10, changed: true });
+    expect(saved.body.data).toMatchObject({ value: 12, default: 0, changed: true });
     const log = await prisma.auditLog.findFirst({
       where: { action: 'SETTING_CHANGED', entityId: 'farms.maxPerFarmer' },
       orderBy: { createdAt: 'desc' },
     });
     expect(log?.newValues).toMatchObject({ value: 12, reason: 'Large growers' });
-    const back = await put(10);
-    expect(back.body.data).toMatchObject({ value: 10, changed: false });
+    const back = await put(0);
+    expect(back.body.data).toMatchObject({ value: 0, changed: false });
     expect(await prisma.appSetting.count({ where: { key: 'farms.maxPerFarmer' } })).toBe(0);
     const time = api().put(`${P}/settings/birthday.farmerSendTime`).set(bearer(admin.token));
     expect((await time.send({ value: '25:00' })).status).toBe(400);

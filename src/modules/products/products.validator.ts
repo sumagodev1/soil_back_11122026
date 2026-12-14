@@ -67,7 +67,8 @@ export const updateProductSchema = z
 export const productStatusSchema = z.strictObject({ isActive: z.boolean() });
 export const packStatusSchema = z.strictObject({ isActive: z.boolean() });
 
-export const listProductsQuery = listQuerySchema(['createdAt', 'name', 'code', 'sortOrder'], 'name', {
+/** Default: newest product first (createdAt desc). */
+export const listProductsQuery = listQuerySchema(['createdAt', 'name', 'code', 'sortOrder'], 'createdAt', {
   categoryId: z.uuid().optional(),
   status: z.enum(['active', 'inactive']).optional(),
   pricing: z.enum(['complete', 'incomplete']).optional(),

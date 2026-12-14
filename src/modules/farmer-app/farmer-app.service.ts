@@ -17,19 +17,16 @@ import {
   closeAlerts,
   dateOf,
   dayOf,
-  DEVICE_CLOCK_SKEW_MINUTES,
   displayDay,
   en,
   farmInclude,
   fileKeys,
   formFieldsOf,
   inLang,
-  istDateOf,
   MAX_FUTURE_DAYS,
   MAX_PHOTOS,
   notifyFarmer,
   notifyOfficer,
-  OFFLINE_SYNC_DAYS,
   PLANTATION_ENTITY,
   PLANTATION_FILE_REF,
   plantationDto,
@@ -42,6 +39,7 @@ import {
   type FormFieldDef,
 } from '../schedules/schedules.shared';
 import { getSetting } from '../settings/settings.service';
+import { attachmentsOf, decorateFarms, decoratePlantations, fileUrl, plantationLabel } from './farm-extra.shared';
 import type { CompleteInput, FarmInput, PlantationInput, ScheduleQuery, UpdateFarmInput } from './farmer-app.validator';
 
 /**
@@ -98,19 +96,17 @@ async function findPlantation(farmerId: string, id: string) {
 }
 
 /**
- * Why an activity cannot be completed now (409 message), or null. `offlineOnTime`: the farmer submitted it on
- * the device inside its window (see offlineOnTime), so neither the early nor the late rule applies.
+ * Why an activity cannot be completed now (409 message), or null. Always decided by the server's IST date: a
+ * device submission time is never used (SCT Q140).
  */
 async function completionBlock(
   row: { status: string; dueDate: Date; windowEndDate: Date; supersededAt: Date | null },
   plantationStatus: string,
   todayDay: string,
-  offlineOnTime = false,
 ) {
   if (row.supersededAt) return 'This activity was replaced (crop correction, a newer schedule version or harvest).';
   if (plantationStatus !== 'ACTIVE') return 'This plantation is harvested.';
   if (row.status === 'COMPLETED') return 'This activity is already completed.';
-  if (offlineOnTime) return null;
   const due = dayOf(row.dueDate);
   if (row.status === 'PENDING' && todayDay < due && !(await getSetting<boolean>('schedule.allowEarlyCompletion')))
     return `This activity is scheduled for ${displayDay(due)}. You can complete it on or after that date.`;
@@ -119,30 +115,7 @@ async function completionBlock(
   return null;
 }
 
-/**
- * Offline completion (Farmer App FRM:601): `submittedAtDevice` counts — and becomes the completion time — when
- * it is not in the future (≤ now + DEVICE_CLOCK_SKEW_MINUTES), not before the plantation was registered, its IST
- * date lies within [due date, window end], and the request arrives at most OFFLINE_SYNC_DAYS after the window
- * end. Then the activity is on time even if the Missed job already marked it MISSED. Otherwise null.
- */
-function offlineOnTime(
-  row: { dueDate: Date; windowEndDate: Date },
-  registeredAt: Date,
-  submittedAtDevice: string | undefined,
-  now: Date,
-  todayDay: string,
-) {
-  if (!submittedAtDevice) return null;
-  const dev = new Date(submittedAtDevice);
-  if (Number.isNaN(dev.getTime()) || dev.getTime() > now.getTime() + DEVICE_CLOCK_SKEW_MINUTES * 60_000) return null;
-  if (dev.getTime() < registeredAt.getTime()) return null;
-  const devDay = istDateOf(dev);
-  const end = dayOf(row.windowEndDate);
-  if (devDay < dayOf(row.dueDate) || devDay > end || todayDay > addDays(end, OFFLINE_SYNC_DAYS)) return null;
-  return dev.getTime() > now.getTime() ? now : dev;
-}
-
-const activityInclude = {
+export const activityInclude = {
   scheduleActivity: {
     select: { title: true, instructions: true, formFields: true, photoRequired: true, attachmentKey: true, productIds: true },
   },
@@ -156,13 +129,16 @@ const activityInclude = {
     },
   },
 } satisfies Prisma.PlantationActivityInclude;
-type ActivityRow = Prisma.PlantationActivityGetPayload<{ include: typeof activityInclude }>;
+export type ActivityRow = Prisma.PlantationActivityGetPayload<{ include: typeof activityInclude }>;
 
-function activityItem(r: ActivityRow, lang: string | null, todayDay: string) {
+/** One activity of the farmer's schedule (/farmer/schedule, F6.2, F6.3). dayNumber / cropName / plantationName: doc names. */
+export function activityItem(r: ActivityRow, lang: string | null, todayDay: string) {
+  const plantationName = plantationLabel(r.plantation.crop, r.plantation.farm);
   return {
     id: r.id,
     title: inLang(r.scheduleActivity.title, lang),
     dayOffset: r.dayOffset,
+    dayNumber: r.dayOffset,
     dueDate: dayOf(r.dueDate),
     windowEndDate: dayOf(r.windowEndDate),
     status: apiStatus(r, todayDay),
@@ -170,7 +146,16 @@ function activityItem(r: ActivityRow, lang: string | null, todayDay: string) {
     completedAt: r.completedAt,
     completedLate: r.completedLate,
     photoRequired: r.scheduleActivity.photoRequired,
-    plantation: { id: r.plantation.id, status: r.plantation.status, crop: r.plantation.crop, farm: r.plantation.farm },
+    cropName: r.plantation.crop.name,
+    plantationName,
+    plantation: {
+      id: r.plantation.id,
+      name: plantationName,
+      cropName: r.plantation.crop.name,
+      status: r.plantation.status,
+      crop: r.plantation.crop,
+      farm: r.plantation.farm,
+    },
   };
 }
 
@@ -263,17 +248,19 @@ export const farmerAppService = {
       include: farmInclude,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    return toFarms(rows);
+    return decorateFarms(rows, await toFarms(rows));
   },
 
   async farm(me: OwnFarmer, id: string) {
     await findFarm(me.id, id);
-    return (await toFarms([await prisma.farm.findUniqueOrThrow({ where: { id }, include: farmInclude })]))[0]!;
+    const rows = [await prisma.farm.findUniqueOrThrow({ where: { id }, include: farmInclude })];
+    return (await decorateFarms(rows, await toFarms(rows)))[0]!;
   },
 
   async createFarm(access: AccessContext, me: OwnFarmer, input: FarmInput, client: ClientInfo) {
+    // Settings → farms.maxPerFarmer: 0 = no limit (SCT Q108).
     const max = await getSetting<number>('farms.maxPerFarmer');
-    if ((await prisma.farm.count({ where: { farmerId: me.id, deletedAt: null } })) >= max)
+    if (max > 0 && (await prisma.farm.count({ where: { farmerId: me.id, deletedAt: null } })) >= max)
       throw new ValidationError([{ field: 'body', message: `You can add up to ${max} farms` }], `You can add up to ${max} farms`);
     fail([
       await villageIssue(input.villageId),
@@ -414,12 +401,13 @@ export const farmerAppService = {
       include: plantationInclude,
       orderBy: [{ plantationDate: 'desc' }, { createdAt: 'desc' }],
     });
-    return toPlantations(rows);
+    return decoratePlantations(await toPlantations(rows));
   },
 
-  async plantation(me: OwnFarmer, id: string) {
+  /** F5.8. `baseUrl` (the request's API base) signs photos[].url; without it the URLs are null. */
+  async plantation(me: OwnFarmer, id: string, baseUrl?: string) {
     await findPlantation(me.id, id);
-    return plantationDto(id);
+    return (await decoratePlantations([await plantationDto(id)], baseUrl))[0]!;
   },
 
   /**
@@ -534,17 +522,40 @@ export const farmerAppService = {
    * F5.9: Mark Harvested. Reminders and Missed marking stop. Activities not yet due (due after the harvest day)
    * no longer apply: they are superseded (kept as history, never counted). Activities already due stay PENDING:
    * they show as Due Today until their window ends and as Missed after it (they were due while the crop stood).
+   * `opts.harvestDate` (YYYY-MM-DD IST, optional): an earlier harvest day (not before the plantation date, not in the
+   * future); then harvestedAt is 00:00 IST of that day and PENDING activities due after it are superseded.
    */
-  async harvest(access: AccessContext, me: OwnFarmer, id: string, client: ClientInfo) {
-    await findPlantation(me.id, id);
+  async harvest(
+    access: AccessContext,
+    me: OwnFarmer,
+    id: string,
+    client: ClientInfo,
+    opts: { harvestDate?: unknown; baseUrl?: string } = {},
+  ) {
+    const p = await findPlantation(me.id, id);
+    const todayDay = today();
+    const harvestDay = opts.harvestDate === undefined || opts.harvestDate === null ? todayDay : String(opts.harvestDate);
+    if (opts.harvestDate !== undefined && opts.harvestDate !== null) {
+      const bad = (message: string) => new ValidationError([{ field: 'body.harvestDate', message }]);
+      if (typeof opts.harvestDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(harvestDay) || dayOf(dateOf(harvestDay)) !== harvestDay)
+        throw bad('Use YYYY-MM-DD');
+      if (harvestDay > todayDay) throw bad('The harvest date cannot be in the future');
+      if (harvestDay < dayOf(p.plantationDate)) throw bad('The harvest date cannot be before the plantation date');
+    }
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM sct_plantations WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
       const cur = await tx.plantation.findUniqueOrThrow({ where: { id } });
       if (cur.status === 'HARVESTED') throw new ConflictError('This plantation is already harvested');
       const now = new Date();
-      await tx.plantation.update({ where: { id }, data: { status: 'HARVESTED', harvestedAt: now, updatedById: access.userId } });
+      const harvestedAt = harvestDay < today(now) ? new Date(`${harvestDay}T00:00:00+05:30`) : now;
+      await tx.plantation.update({ where: { id }, data: { status: 'HARVESTED', harvestedAt, updatedById: access.userId } });
       const notDue = await tx.plantationActivity.updateMany({
-        where: { plantationId: id, supersededAt: null, status: 'PENDING', dueDate: { gt: dateOf(today(now)) } },
+        where: {
+          plantationId: id,
+          supersededAt: null,
+          status: 'PENDING',
+          dueDate: { gt: dateOf(harvestDay < today(now) ? harvestDay : today(now)) },
+        },
         data: { supersededAt: now },
       });
       await auditService.log(
@@ -553,13 +564,13 @@ export const farmerAppService = {
           action: ScheduleAudit.PLANTATION_HARVESTED,
           entityType: PLANTATION_ENTITY,
           entityId: id,
-          newValues: { farmerId: me.id, notDueSuperseded: notDue.count },
+          newValues: { farmerId: me.id, notDueSuperseded: notDue.count, harvestDate: harvestDay },
           client,
         },
         tx,
       );
     });
-    return plantationDto(id);
+    return (await decoratePlantations([await plantationDto(id)], opts.baseUrl))[0]!;
   },
 
   /** Soft delete, refused once any activity was completed; its open alerts close. */
@@ -604,7 +615,8 @@ export const farmerAppService = {
     return rows.map((r) => activityItem(r, me.language, todayDay));
   },
 
-  async activity(me: OwnFarmer, id: string) {
+  /** F6.3. `baseUrl` (the request's API base) signs attachment / photo / product image URLs; without it they are null. */
+  async activity(me: OwnFarmer, id: string, baseUrl?: string) {
     const todayDay = today();
     const r = await prisma.plantationActivity.findFirst({
       where: { id, farmerId: me.id, supersededAt: null, plantation: { deletedAt: null } },
@@ -620,7 +632,7 @@ export const farmerAppService = {
         ? prisma.product.findMany({
             where: { id: { in: productIds } },
             orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-            select: { id: true, name: true, translations: true },
+            select: { id: true, name: true, translations: true, imageKey: true },
           })
         : [],
       me.officerId
@@ -630,8 +642,17 @@ export const farmerAppService = {
           })
         : null,
     ]);
+    const [attachments, showPhone] = await Promise.all([
+      attachmentsOf(r.scheduleActivity.attachmentKey, baseUrl),
+      getSetting<boolean>('schedule.showOfficerPhone'),
+    ]);
+    const productName = (x: (typeof products)[number]) =>
+      (lang && (x.translations as Record<string, { name?: string } | undefined>)[lang]?.name) || x.name;
+    const item = activityItem(r, lang, todayDay);
+    const proof = photos.get(r.id) ?? [];
+    const officerPhone = officer && showPhone !== false ? officer.mobile : null;
     return {
-      ...activityItem(r, lang, todayDay),
+      ...item,
       instructions: inLang(r.scheduleActivity.instructions, lang),
       formFields: formFieldsOf(r.scheduleActivity.formFields).map((f) => ({
         key: f.key,
@@ -646,38 +667,53 @@ export const farmerAppService = {
       canComplete: !(await completionBlock(r, r.plantation.status, todayDay)),
       formData: r.formData ?? null,
       note: r.note,
-      photoKeys: photos.get(r.id) ?? [],
+      photoKeys: proof,
       /** The SCT products linked to the activity (name in the farmer's language, English fallback). */
-      products: products.map((x) => ({
-        id: x.id,
-        name: (lang && (x.translations as Record<string, { name?: string } | undefined>)[lang]?.name) || x.name,
-      })),
-      /** The farmer's Officer, to call about the activity; null without one. */
-      officer: officer ? { name: fullName(officer), mobile: officer.mobile } : null,
+      products: products.map((x) => ({ id: x.id, name: productName(x) })),
+      /**
+       * The farmer's Officer, to call about the activity; null without one. mobile / phone are null when the setting
+       * schedule.showOfficerPhone is off.
+       */
+      officer: officer ? { name: fullName(officer), mobile: officerPhone, phone: officerPhone } : null,
+      // Doc names (Farmer App API F6.3), additive.
+      titleI18n: r.scheduleActivity.title as Record<string, string>,
+      instructionsI18n: r.scheduleActivity.instructions as Record<string, string>,
+      attachments,
+      linkedProducts: products.map((x) => ({ productId: x.id, name: productName(x), imageUrl: fileUrl(x.imageKey, baseUrl) })),
+      completion:
+        item.status === 'COMPLETED'
+          ? {
+              formData: r.formData ?? null,
+              photos: proof.map((k) => ({ fileKey: k, url: fileUrl(k, baseUrl) })),
+              note: r.note,
+              completedAt: r.completedAt,
+              completedLate: r.completedLate,
+            }
+          : null,
+      missedOn: item.status === 'MISSED' ? (r.missedOn ? dayOf(r.missedOn) : addDays(dayOf(r.windowEndDate), 1)) : null,
     };
   },
 
   /**
-   * F6.4: completes a PENDING activity (or a MISSED one when late submission is allowed, or when the farmer
-   * submitted it offline inside its window: see offlineOnTime).
+   * F6.4: completes a PENDING activity (or a MISSED one when late submission is allowed). The server time is the
+   * completion time and decides the early / window / late checks; submittedAtDevice (older app builds) is ignored
+   * (SCT Q140: no offline completion).
    */
   async complete(access: AccessContext, me: OwnFarmer, id: string, input: CompleteInput, client: ClientInfo) {
-    const started = new Date();
-    const todayDay = today(started);
+    const todayDay = today();
     const r = await prisma.plantationActivity.findFirst({
       where: { id, farmerId: me.id, plantation: { deletedAt: null } },
       include: activityInclude,
     });
     if (!r) throw new NotFoundError('Activity');
-    const offline = offlineOnTime(r, r.plantation.registeredAt, input.submittedAtDevice, started, todayDay);
-    const block = await completionBlock(r, r.plantation.status, todayDay, !!offline);
+    const block = await completionBlock(r, r.plantation.status, todayDay);
     if (block) throw new ConflictError(block);
     const fields = formFieldsOf(r.scheduleActivity.formFields);
     const formData = checkForm(fields, input.formData);
     const min = r.scheduleActivity.photoRequired ? 1 : 0;
     if (input.photoFileKeys.length < min)
       throw new ValidationError([{ field: 'body.photoFileKeys', message: `Add ${min}–${MAX_PHOTOS} photos` }], 'Check the completion form');
-    const late = !offline && (r.status === 'MISSED' || todayDay > dayOf(r.windowEndDate));
+    const late = r.status === 'MISSED' || todayDay > dayOf(r.windowEndDate);
     const completedAt = await afterCommitPushes(() =>
       prisma.$transaction(async (tx) => {
         // Plantation first (shared: a correction, harvest or schedule version applied waits, and vice versa), then the row.
@@ -700,21 +736,13 @@ export const farmerAppService = {
           throw new ConflictError(
             cur?.status === 'COMPLETED' ? 'This activity is already completed.' : 'This activity changed. Reload it and try again.',
           );
-        const now = new Date();
-        const at = offline ?? now;
+        const at = new Date();
         await filesService.attach(access, input.photoFileKeys, ['ACTIVITY_PROOF_PHOTO'], { type: ACTIVITY_FILE_REF, id }, tx);
         await tx.plantationActivity.update({
           where: { id },
           data: { status: 'COMPLETED', completedAt: at, completedLate: late, formData, note: input.note, submittedById: access.userId },
         });
-        if (r.status === 'MISSED')
-          await closeAlerts(
-            tx,
-            { activityId: id, type: 'MISSED_ACTIVITY' },
-            offline ? 'Completed offline in time' : 'Completed late',
-            null,
-            now,
-          );
+        if (r.status === 'MISSED') await closeAlerts(tx, { activityId: id, type: 'MISSED_ACTIVITY' }, 'Completed late', null, at);
         await notifyOfficer(tx, { id: me.id, officerId: me.officerId }, 'ACTIVITY_COMPLETED_OFFICER', {
           farmerName: fullName(me),
           activity: en(r.scheduleActivity.title),
@@ -733,7 +761,6 @@ export const farmerAppService = {
               farmerId: me.id,
               plantationId: r.plantationId,
               photos: input.photoFileKeys.length,
-              ...(input.submittedAtDevice ? { submittedAtDevice: input.submittedAtDevice, offlineOnTime: !!offline } : {}),
             },
             client,
           },

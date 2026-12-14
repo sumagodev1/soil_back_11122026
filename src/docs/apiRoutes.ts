@@ -117,6 +117,7 @@ export const apiRoutes: RouteDoc[] = [
     path: '/auth/logout',
     tag: 'Auth',
     summary: 'End this session (revokes the refresh cookie)',
+    description: 'Web: ends the cookie session. Mobile apps: send JSON `{ refreshToken, deviceId }` (Farmer App A5)',
     auth: 'cookie',
     response: 'null',
   },

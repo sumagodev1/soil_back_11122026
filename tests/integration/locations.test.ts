@@ -196,6 +196,10 @@ describe('Locations API (SCT)', () => {
     expect(ids((await list({ ancestorId: state.id, level: 'VILLAGE', deleted: 'true' })).rows)).toEqual([vA.id]);
     expect(ids((await list({ ancestorId: state.id, level: 'VILLAGE' })).rows)).toEqual([vB.id]);
 
+    // Default order: newest first (District B was created after District A).
+    const byDefault = await api().get(`${P}/locations`).query({ ancestorId: state.id, level: 'DISTRICT' }).set(bearer(admin.token));
+    expect(byDefault.body.data.map((r: Row) => r.id)).toEqual([dB.id, dA.id]);
+
     // Unknown or malformed ancestor: an empty list, not an error.
     expect(await list({ ancestorId: '00000000-0000-4000-8000-000000000000' })).toEqual({ rows: [], total: 0 });
     expect(await list({ ancestorId: 'not-a-uuid' })).toEqual({ rows: [], total: 0 });

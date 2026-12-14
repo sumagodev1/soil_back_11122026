@@ -50,19 +50,20 @@ async function checkRules(input: SendInput) {
 async function deliver(id: string) {
   const c = await prisma.notificationCampaign.findUniqueOrThrow({ where: { id } });
   const { userIds } = await resolveAudience(c.app, c.audience as Audience);
-  await prisma.$transaction(
+  const items = await prisma.$transaction(
     async (tx) => {
-      // Guard against two runners sending the same campaign.
+      // Guard against two runners sending the same campaign (the loser pushes nothing either).
       const claimed = await tx.notificationCampaign.updateMany({
         where: { id, status: 'SCHEDULED' },
         data: { status: 'SENT', sentAt: new Date(), recipientCount: userIds.length },
       });
-      if (!claimed.count) return;
-      await storeCampaignMessages({ id, title: c.title, message: c.message, deepLink: c.deepLink as DeepLink | null }, userIds, tx);
+      if (!claimed.count) return [];
+      return storeCampaignMessages({ id, title: c.title, message: c.message, deepLink: c.deepLink as DeepLink | null }, userIds, tx);
     },
     { timeout: 300_000 },
   );
-  deliverPush(userIds, c.title, c.message, c.deepLink as DeepLink | null);
+  // After the commit. Farmer App F2.10 (in push.ts): farmers who turned ANNOUNCEMENTS off get the in-app message only.
+  deliverPush(c.app, items);
   return userIds.length;
 }
 
@@ -136,7 +137,12 @@ export const notificationsService = {
         : {}),
     };
     const [rows, total] = await Promise.all([
-      prisma.notificationCampaign.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.notificationCampaign.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+      }),
       prisma.notificationCampaign.count({ where }),
     ]);
     const reads = await readCounts(rows.map((r) => r.id));

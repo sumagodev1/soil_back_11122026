@@ -86,7 +86,9 @@ export const verificationService = {
       ...(searchWhere(q.search, ['businessName', 'ownerName', 'mobile']) as Prisma.DistributorProfileWhereInput),
     };
     const orderBy: Prisma.DistributorProfileOrderByWithRelationInput[] =
-      q.sortBy === 'submittedAt' ? [{ submittedAt: { sort: q.sortOrder, nulls: 'last' } }, { code: 'asc' }] : [{ [q.sortBy]: q.sortOrder }];
+      q.sortBy === 'submittedAt'
+        ? [{ submittedAt: { sort: q.sortOrder, nulls: 'last' } }, { id: 'desc' }]
+        : [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }];
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
       prisma.distributorProfile.findMany({ where, include: queueInclude, orderBy, skip, take }),
@@ -182,7 +184,13 @@ export const verificationService = {
     };
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
-      prisma.profileChangeRequest.findMany({ where, include: changeRequestInclude, orderBy: { createdAt: q.sortOrder }, skip, take }),
+      prisma.profileChangeRequest.findMany({
+        where,
+        include: changeRequestInclude,
+        orderBy: [{ createdAt: q.sortOrder }, { id: 'desc' }],
+        skip,
+        take,
+      }),
       prisma.profileChangeRequest.count({ where }),
     ]);
     return paginated(await changeRequestDtos(rows), total, q.page, q.limit);

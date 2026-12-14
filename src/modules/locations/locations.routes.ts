@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
-import { buildTemplate, commitImport, previewImport } from './locations.import';
+import { addVillagePath, buildTemplate, commitImport, previewImport } from './locations.import';
 import { authenticate } from '../../middleware/authenticate';
 import { commonSchemas, validate } from '../../middleware/validate';
 import { authorize, requireAccess } from '../../shared/access';
@@ -7,6 +7,7 @@ import { sendSuccess } from '../../utils/apiResponse';
 import { getClientInfo } from '../../utils/requestContext';
 import { locationsService } from './locations.service';
 import {
+  createLocationPathSchema,
   createLocationSchema,
   listLocationsQuery,
   locationOptionsQuery,
@@ -76,6 +77,15 @@ locationsRouter.post('/import/commit', authorize('locations:create', 'locations:
   const result = await commitImport(requireAccess(req), fileOf(req), getClientInfo(req));
   sendSuccess(res, result, { message: `Imported ${result.summary.valid} row(s)` });
 });
+// One Village with its whole path by names (same rules as one import row); missing levels are created.
+locationsRouter.post(
+  '/path',
+  authorize('locations:create'),
+  validate({ body: createLocationPathSchema }),
+  async (req: Request, res: Response) => {
+    sendSuccess(res, await addVillagePath(requireAccess(req), req.body, getClientInfo(req)), { statusCode: 201, message: 'Village added' });
+  },
+);
 locationsRouter.get('/:id', authorize('locations:view'), byId, controller.get);
 locationsRouter.post('/', authorize('locations:create'), validate({ body: createLocationSchema }), controller.create);
 locationsRouter.put('/:id', authorize('locations:edit'), byId, validate({ body: updateLocationSchema }), controller.update);

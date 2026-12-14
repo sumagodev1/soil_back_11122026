@@ -155,7 +155,7 @@ export const weeklyReportsService = {
       prisma.weeklyReport.findMany({
         where,
         include,
-        orderBy: [{ submittedAt: q.sortOrder }, { id: 'asc' }],
+        orderBy: [{ submittedAt: q.sortOrder }, { id: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       }),
@@ -167,7 +167,7 @@ export const weeklyReportsService = {
   async export(access: AccessContext, q: WeeklyReportsExportQuery, res: Response) {
     const where = listWhere(access, 'weekly_reports:export', q);
     assertFieldExportSize(await prisma.weeklyReport.count({ where }));
-    const rows = await prisma.weeklyReport.findMany({ where, include, orderBy: [{ submittedAt: q.sortOrder }, { id: 'asc' }] });
+    const rows = await prisma.weeklyReport.findMany({ where, include, orderBy: [{ submittedAt: q.sortOrder }, { id: 'desc' }] });
     await sendExport(
       res,
       q.format,

@@ -148,6 +148,7 @@ describe('Admin notifications (SCT)', () => {
   it('schedules, cancels, and sends when the time comes', async () => {
     const { admin, farmer, userId } = await village();
     const later = new Date(Date.now() + 10 * 60_000).toISOString();
+    const tag = uid();
     const send = (title: string) =>
       api()
         .post(`${P}/notifications`)
@@ -155,7 +156,7 @@ describe('Admin notifications (SCT)', () => {
         .send({
           app: 'FARMER',
           audience: { mode: 'SELECTED', profileIds: [farmer.id] },
-          title,
+          title: `${title} ${tag}`,
           message: 'Meeting tomorrow at 10.',
           scheduleAt: later,
         });
@@ -175,6 +176,9 @@ describe('Admin notifications (SCT)', () => {
     expect((await prisma.notificationCampaign.findUniqueOrThrow({ where: { id: b.body.data.id } })).status).toBe('SENT');
     expect(await prisma.notification.count({ where: { userId, campaignId: b.body.data.id } })).toBe(1);
     expect(await prisma.notification.count({ where: { userId, campaignId: a.body.data.id } })).toBe(0);
+    // The list: newest first.
+    const listed = await api().get(`${P}/notifications`).query({ search: tag }).set(bearer(admin.token));
+    expect(listed.body.data.map((c: { id: string }) => c.id)).toEqual([b.body.data.id, a.body.data.id]);
   });
 });
 

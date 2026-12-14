@@ -142,7 +142,7 @@ export const farmerManagementService = {
           ? distributorSide
           : Prisma.sql`(${officerSide} OR ${distributorSide})`;
     const base = reasonsSql(Prisma.join(conds, ' AND '));
-    const order = Prisma.raw(`${SORT_COLUMN[q.sortBy]} ${q.sortOrder === 'asc' ? 'ASC' : 'DESC'}, id ASC`);
+    const order = Prisma.raw(`${SORT_COLUMN[q.sortBy]} ${q.sortOrder === 'asc' ? 'ASC' : 'DESC'}, id DESC`);
     const [[count], page] = await Promise.all([
       prisma.$queryRaw<{ n: bigint }[]>`${base} SELECT COUNT(*) AS n FROM flagged WHERE ${missing}`,
       prisma.$queryRaw<ReasonRow[]>`${base} SELECT id::text AS id, r1, r2, r3, r4, r5, r6 FROM flagged WHERE ${missing}
@@ -319,7 +319,7 @@ export const farmerManagementService = {
     const rows = await prisma.farmerProfile.findMany({
       where,
       include,
-      orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'asc' }],
+      orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }],
       take: MAX_EXPORT_ROWS,
     });
     const [users, paths, since] = await Promise.all([

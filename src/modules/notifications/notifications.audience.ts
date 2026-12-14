@@ -18,7 +18,7 @@ async function overlapping(locationIds: string[]) {
 }
 
 /** The profile filter of an audience (live, ACTIVE profiles only). */
-async function profileWhere(app: 'FARMER' | 'DISTRIBUTOR' | 'OFFICER', a: Audience) {
+export async function profileWhere(app: 'FARMER' | 'DISTRIBUTOR' | 'OFFICER', a: Audience) {
   const selected = a.mode === 'SELECTED' ? { id: { in: a.profileIds } } : {};
   const loc = a.mode === 'FILTERED' && a.locationIds.length ? a.locationIds : null;
   if (app === 'FARMER') {

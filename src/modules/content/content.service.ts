@@ -277,7 +277,13 @@ export const contentService = {
     const [rows, total] = await Promise.all([
       prisma.contentItem.findMany({
         where,
-        orderBy: [{ isPinned: 'desc' }, { [q.sortBy]: q.sortOrder }, { createdAt: 'asc' }],
+        // The app order (sequence) keeps pinned items on top; any other sort is a plain column sort.
+        orderBy: [
+          ...(q.sortBy === 'sequence' ? [{ isPinned: 'desc' as const }] : []),
+          { [q.sortBy]: q.sortOrder },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
         ...paging(q.page, q.limit),
       }),
       prisma.contentItem.count({ where }),

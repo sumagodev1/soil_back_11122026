@@ -43,7 +43,7 @@ export const farmerManagementApiRoutes: RouteDoc[] = [
     tag: 'Farmers',
     summary: 'Unassigned Farmers queue: live farmers without a usable Officer and/or Distributor',
     description:
-      'Reasons: NO_OFFICER, OFFICER_INACTIVE (deleted or not ACTIVE), OFFICER_OUT_OF_AREA (the Officer has Districts and none contains the village), NO_DISTRIBUTOR, DISTRIBUTOR_INACTIVE (deleted or account not ACTIVE), DISTRIBUTOR_OUT_OF_AREA (no area of the Distributor is the village or contains it). `missing=officer` / `distributor` lists farmers with a reason on that side only; `reasons` always lists all of them. Oldest first by default. OWN scope of farmers:list: farmers you created.',
+      'Reasons: NO_OFFICER, OFFICER_INACTIVE (deleted or not ACTIVE), OFFICER_OUT_OF_AREA (the Officer has Districts and none contains the village), NO_DISTRIBUTOR, DISTRIBUTOR_INACTIVE (deleted or account not ACTIVE), DISTRIBUTOR_OUT_OF_AREA (no area of the Distributor is the village or contains it). `missing=officer` / `distributor` lists farmers with a reason on that side only; `reasons` always lists all of them. Newest first by default (sortBy createdAt, sortOrder desc). OWN scope of farmers:list: farmers you created.',
     auth: 'bearer',
     permissions: ['farmers:list'],
     query: unassignedQuery,

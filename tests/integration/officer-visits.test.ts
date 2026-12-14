@@ -407,4 +407,14 @@ describe('Admin Panel: officer visits, assigned visits, enquiries (A11–A12)', 
     expect((await api().post(`${P}/assigned-visits`).set(bearer(listOnly.session.token)).send({})).status).toBe(403);
     expect((await api().get(`${P}/officer-visits/export?format=csv`).set(bearer(listOnly.session.token))).status).toBe(403);
   });
+
+  it('Assigned Visits list: the newest assigned visit first by default (not the due date)', async () => {
+    const o = await newOfficer();
+    const [f1, f2] = [await farmerOf(o), await farmerOf(o)];
+    const older = (await assign({ officerId: o.id, farmerId: f1.id, dueDate: day(1) })).body.data.id as string;
+    const newer = (await assign({ officerId: o.id, farmerId: f2.id, dueDate: day(3) })).body.data.id as string;
+    const ids = async (q = '') => (await call('get', `/assigned-visits?officerId=${o.id}${q}`)).body.data.map((x: { id: string }) => x.id);
+    expect(await ids()).toEqual([newer, older]);
+    expect(await ids('&sortBy=dueDate&sortOrder=asc')).toEqual([older, newer]);
+  });
 });

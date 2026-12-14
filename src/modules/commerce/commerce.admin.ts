@@ -151,9 +151,10 @@ async function orderWhere(access: AccessContext, q: Omit<OrdersQuery, 'page' | '
   }
   return { AND: and } satisfies Prisma.OrderWhereInput;
 }
-const orderSort = (q: { tab: string; sortBy: string; sortOrder?: 'asc' | 'desc' }): Prisma.OrderOrderByWithRelationInput[] => {
-  const dir = q.sortOrder ?? (q.tab === 'company' ? 'asc' : 'desc');
-  return [q.sortBy === 'totalAmount' ? { totalAmount: dir } : { submittedAt: dir }, { submittedAt: dir }, { id: 'asc' }];
+/** Newest submitted first by default (both tabs); ties: newest id first. */
+const orderSort = (q: { sortBy: string; sortOrder?: 'asc' | 'desc' }): Prisma.OrderOrderByWithRelationInput[] => {
+  const dir = q.sortOrder ?? 'desc';
+  return [q.sortBy === 'totalAmount' ? { totalAmount: dir } : { submittedAt: dir }, { submittedAt: dir }, { id: 'desc' }];
 };
 
 async function findOrder(access: AccessContext, id: string, keys: string[]) {
@@ -428,7 +429,7 @@ async function invoiceWhere(access: AccessContext, q: Omit<InvoicesQuery, 'page'
 const invoiceSort = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.InvoiceOrderByWithRelationInput[] => [
   q.sortBy === 'totalAmount' ? { totalAmount: q.sortOrder } : { issuedAt: q.sortOrder },
   { issuedAt: q.sortOrder },
-  { id: 'asc' },
+  { id: 'desc' },
 ];
 
 async function findInvoice(access: AccessContext, id: string, keys: string[]) {
@@ -673,7 +674,7 @@ function paymentWhere(access: AccessContext, q: Omit<PaymentsSummaryQuery, never
 const paymentSort = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.PaymentOrderByWithRelationInput[] => [
   q.sortBy === 'amount' ? { amount: q.sortOrder } : { recordedAt: q.sortOrder },
   { recordedAt: q.sortOrder },
-  { id: 'asc' },
+  { id: 'desc' },
 ];
 
 async function findPayment(access: AccessContext, id: string, keys: string[]) {

@@ -707,48 +707,60 @@ model DistributorArea {
 
 /// Farmer profile. A manual farmer (added by staff or a Distributor) has no user until they register in the app.
 model FarmerProfile {
-  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Farmer ID, e.g. FRM-000001, assigned by the database. Kept when a manual farmer registers.
-  code                String        @unique @db.VarChar(20)
+  code                 String        @unique @db.VarChar(20)
   /// RBAC user id, once linked (the user must hold the FARMER role).
-  userId              String?       @map("user_id") @db.Uuid
-  firstName           String        @map("first_name") @db.VarChar(100)
-  lastName            String?       @map("last_name") @db.VarChar(100)
-  mobile              String        @db.VarChar(10)
-  dateOfBirth         DateTime?     @map("date_of_birth") @db.Date
+  userId               String?       @map("user_id") @db.Uuid
+  firstName            String        @map("first_name") @db.VarChar(100)
+  lastName             String?       @map("last_name") @db.VarChar(100)
+  mobile               String        @db.VarChar(10)
+  dateOfBirth          DateTime?     @map("date_of_birth") @db.Date
   /// Mandatory (C-03): drives Distributor listing and area checks.
-  villageId           String        @map("village_id") @db.Uuid
-  officerId           String?       @map("officer_id") @db.Uuid
-  distributorId       String?       @map("distributor_id") @db.Uuid
-  farmLatitude        Decimal?      @map("farm_latitude") @db.Decimal(9, 6)
-  farmLongitude       Decimal?      @map("farm_longitude") @db.Decimal(9, 6)
-  source              FarmerSource  @default(MANUAL)
-  status              ProfileStatus @default(ACTIVE)
-  statusReason        String?       @map("status_reason") @db.VarChar(500)
-  loginEnabled        Boolean       @default(true) @map("login_enabled")
-  createdById         String?       @map("created_by") @db.Uuid
-  updatedById         String?       @map("updated_by") @db.Uuid
-  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  villageId            String        @map("village_id") @db.Uuid
+  officerId            String?       @map("officer_id") @db.Uuid
+  distributorId        String?       @map("distributor_id") @db.Uuid
+  farmLatitude         Decimal?      @map("farm_latitude") @db.Decimal(9, 6)
+  farmLongitude        Decimal?      @map("farm_longitude") @db.Decimal(9, 6)
+  source               FarmerSource  @default(MANUAL)
+  status               ProfileStatus @default(ACTIVE)
+  statusReason         String?       @map("status_reason") @db.VarChar(500)
+  loginEnabled         Boolean       @default(true) @map("login_enabled")
+  createdById          String?       @map("created_by") @db.Uuid
+  updatedById          String?       @map("updated_by") @db.Uuid
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?     @map("deleted_at") @db.Timestamptz(6)
   /// Step 13 record fields. Photo: a FARMER_PHOTO upload attached to the farmer.
-  photoKey            String?       @map("photo_key") @db.VarChar(300)
+  photoKey             String?       @map("photo_key") @db.VarChar(300)
   /// Is the mobile also the farmer's WhatsApp number? null = not asked yet. The date is set by the server.
-  whatsappConfirmed   Boolean?      @map("whatsapp_confirmed")
-  whatsappConfirmedAt DateTime?     @map("whatsapp_confirmed_at") @db.Timestamptz(6)
+  whatsappConfirmed    Boolean?      @map("whatsapp_confirmed")
+  whatsappConfirmedAt  DateTime?     @map("whatsapp_confirmed_at") @db.Timestamptz(6)
   /// Address / landmark of the home.
-  address             String?       @db.VarChar(200)
+  address              String?       @db.VarChar(200)
   /// Address of the farm pin (reverse geocoded by the app).
-  farmAddress         String?       @map("farm_address") @db.VarChar(300)
+  farmAddress          String?       @map("farm_address") @db.VarChar(300)
   /// When the farmer accepted the terms in the app (read-only for admins).
-  consentAt           DateTime?     @map("consent_at") @db.Timestamptz(6)
+  consentAt            DateTime?     @map("consent_at") @db.Timestamptz(6)
   /// App language: en, hi or mr (CHECK in the migration).
-  language            String?       @db.VarChar(5)
+  language             String?       @db.VarChar(5)
+  /// Distributor App D4.4 (manual farmer): farm name (printed on the FSI), land area + land_unit master value, crops.
+  /// Farmer App farmers keep these on their farms / plantations; D4.2 falls back to them when these are empty.
+  farmName             String?       @map("farm_name") @db.VarChar(100)
+  landArea             Decimal?      @map("land_area") @db.Decimal(12, 2)
+  landUnitId           String?       @map("land_unit_id") @db.Uuid
+  cropIds              String[]      @default([]) @map("crop_ids") @db.Uuid
+  /// The Distributor that added this farmer in the Distributor app (D4.4); no FK, history only.
+  addedByDistributorId String?       @map("added_by_distributor_id") @db.Uuid
+  /// Last time the current Distributor opened the farmer (D4.2): "New" = linked to them after this (D4.1 / D3.1).
+  distributorSeenAt    DateTime?     @map("distributor_seen_at") @db.Timestamptz(6)
+  /// Last time the current Officer opened the farmer (Officer App O4.2): New (O4.1) only while not opened since linked.
+  officerSeenAt        DateTime?     @map("officer_seen_at") @db.Timestamptz(6)
 
-  village              Location                @relation(fields: [villageId], references: [id], onDelete: Restrict)
+  village              Location                 @relation(fields: [villageId], references: [id], onDelete: Restrict)
   otherVillageRequests OtherVillageRequest[]
-  officer              OfficerProfile?         @relation(fields: [officerId], references: [id], onDelete: SetNull)
-  distributor          DistributorProfile?     @relation(fields: [distributorId], references: [id], onDelete: SetNull)
+  officer              OfficerProfile?          @relation(fields: [officerId], references: [id], onDelete: SetNull)
+  distributor          DistributorProfile?      @relation(fields: [distributorId], references: [id], onDelete: SetNull)
   assignments          FarmerAssignment[]
   privateNotes         FarmerPrivateNote[]
   videos               FarmerVideo[]
@@ -781,6 +793,10 @@ model FarmerProfile {
   dealerEnquiries      DealerEnquiry[]
   usageSessions        AppUsageSession[]
   contactLogs          DistributorContactLog[]
+  /// Farmer App API: self-deletion requests (F2.20), optional notification toggles (F2.10), saved Knowledge items (F7.13).
+  accountDeletions     AccountDeletion[]
+  notificationPrefs    FarmerNotificationPref[]
+  savedContent         SavedContent[]
 
   @@index([mobile])
   @@index([userId])
@@ -1405,6 +1421,8 @@ model ContentItem {
 
   versions ContentVersion[]
   progress ContentProgress[]
+  /// Farmer App F7.13: farmers who saved this Knowledge item.
+  savedBy  SavedContent[]
 
   @@index([kind, status])
   @@index([kind, isLive])
@@ -1450,8 +1468,19 @@ model ContentProgress {
   completedAt      DateTime? @map("completed_at") @db.Timestamptz(6)
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// Farmer app (F3.4): union of genuinely played ranges [{ fromSec, toSec }], merged and sorted.
+  watchedSegments  Json      @default("[]") @map("watched_segments")
+  /// Σ of the sessions' watched seconds (re-watch across sessions included).
+  totalWatchSec    Int       @default(0) @map("total_watch_sec")
+  /// Backward seeks (skips = forward seeks).
+  backSkips        Int       @default(0) @map("back_skips")
+  /// F3.8: Idempotency-Key and body of the Mark as Read call.
+  readKey          String?   @map("read_key") @db.VarChar(64)
+  readBody         Json?     @map("read_body")
 
-  content ContentItem @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  content      ContentItem            @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  viewSessions ContentViewSession[]
+  events       ContentProgressEvent[]
 
   @@unique([contentId, userId, version])
   @@index([userId])
@@ -1576,6 +1605,8 @@ enum FarmerAssignmentSource {
   OFFICER_DEACTIVATION
   RESTORE
   OTHER
+  /// The farmer changed it in the Farmer App (F2.2 / F2.5 / F2.6).
+  FARMER_APP
 
   @@map("farmer_assignment_source")
 }
@@ -1689,10 +1720,19 @@ model FarmerDocument {
   uploadedByFarmer Boolean            @default(false) @map("uploaded_by_farmer")
   hiddenByFarmerAt DateTime?          @map("hidden_by_farmer_at") @db.Timestamptz(6)
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// One upload = one item in the Farmer App (soil report / bill). Admin uploads get one per row (default).
+  batchId          String             @default(dbgenerated("gen_random_uuid()")) @map("batch_id") @db.Uuid
+  /// Optional links chosen in the app (ids only, no FK: history outlives soft-deleted farms / plantations).
+  farmId           String?            @map("farm_id") @db.Uuid
+  plantationId     String?            @map("plantation_id") @db.Uuid
+  /// PRODUCT_BILL only: products covered.
+  productIds       String[]           @default([]) @map("product_ids") @db.Uuid
 
   farmer FarmerProfile @relation(fields: [farmerId], references: [id], onDelete: Cascade)
 
   @@index([farmerId, createdAt])
+  @@index([farmerId, type, createdAt])
+  @@index([batchId])
   @@map("sct_farmer_documents")
 }
 
@@ -1967,8 +2007,9 @@ enum QuerySenderKind {
 }
 
 /// Per-day sequences for human numbers (TKT: SCT-TKT-YYYYMMDD-XXXX, QRY: QRY-YYYYMMDD-XXXX), IST dates.
+/// Bill numbers use scope "<POI|FSI>:<seller id | SCT>" and the FY start date (Q65: one series per seller).
 model DailyCounter {
-  scope String   @db.VarChar(10)
+  scope String   @db.VarChar(60)
   day   DateTime @db.Date
   value Int
 
@@ -2373,34 +2414,36 @@ model SavedDeliveryLocation {
 /// A product order of a Distributor (buyer) placed with the Main Company or an upstream Distributor.
 /// Lines, parties, delivery locations and the payment are snapshots taken at submission.
 model Order {
-  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// ORD-YYYYMMDD-NNNN (IST date of submission); null while DRAFT.
-  orderNo         String?      @unique @map("order_no") @db.VarChar(20)
-  buyerId         String       @map("buyer_id") @db.Uuid
+  orderNo            String?      @unique @map("order_no") @db.VarChar(20)
+  buyerId            String       @map("buyer_id") @db.Uuid
   /// The buyer's tier at submission (its price applies); the current tier while DRAFT.
-  buyerTierId     String       @map("buyer_tier_id") @db.Uuid
-  supplierType    SupplierType @map("supplier_type")
+  buyerTierId        String       @map("buyer_tier_id") @db.Uuid
+  supplierType       SupplierType @map("supplier_type")
   /// null = SCT Vedic Main Company.
-  supplierId      String?      @map("supplier_id") @db.Uuid
-  status          OrderStatus  @default(DRAFT)
-  totalAmount     Decimal      @map("total_amount") @db.Decimal(14, 2)
-  remarks         String?      @db.VarChar(250)
+  supplierId         String?      @map("supplier_id") @db.Uuid
+  status             OrderStatus  @default(DRAFT)
+  totalAmount        Decimal      @map("total_amount") @db.Decimal(14, 2)
+  remarks            String?      @db.VarChar(250)
   /// Division of the delivery locations.
-  divisionId      String?      @map("division_id") @db.Uuid
+  divisionId         String?      @map("division_id") @db.Uuid
   /// { buyer: {...}, supplier: {...} } snapshot at submission.
-  parties         Json?
-  idempotencyKey  String?      @map("idempotency_key") @db.VarChar(64)
-  submittedAt     DateTime?    @map("submitted_at") @db.Timestamptz(6)
-  acceptedAt      DateTime?    @map("accepted_at") @db.Timestamptz(6)
-  rejectedAt      DateTime?    @map("rejected_at") @db.Timestamptz(6)
-  rejectionReason String?      @map("rejection_reason") @db.VarChar(250)
-  cancelledAt     DateTime?    @map("cancelled_at") @db.Timestamptz(6)
-  cancelReason    String?      @map("cancel_reason") @db.VarChar(250)
+  parties            Json?
+  idempotencyKey     String?      @map("idempotency_key") @db.VarChar(64)
+  submittedAt        DateTime?    @map("submitted_at") @db.Timestamptz(6)
+  acceptedAt         DateTime?    @map("accepted_at") @db.Timestamptz(6)
+  rejectedAt         DateTime?    @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason    String?      @map("rejection_reason") @db.VarChar(250)
+  cancelledAt        DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?      @map("cancel_reason") @db.VarChar(250)
+  /// IST date of the last "awaiting your response" reminder (Q194: at most one per order per day).
+  supplierRemindedOn DateTime?    @map("supplier_reminded_on") @db.Date
   /// RBAC user ids: the admin or supplier user who accepted / rejected; the buyer's user.
-  processedById   String?      @map("processed_by_id") @db.Uuid
-  createdById     String?      @map("created_by_id") @db.Uuid
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  processedById      String?      @map("processed_by_id") @db.Uuid
+  createdById        String?      @map("created_by_id") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   buyer             DistributorProfile      @relation("OrderBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
   buyerTier         Tier                    @relation("OrderBuyerTier", fields: [buyerTierId], references: [id], onDelete: Restrict)
@@ -2551,8 +2594,8 @@ model FarmerSaleItem {
 model Invoice {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   type           InvoiceType
-  /// POI/2026-27/000001 — never reused.
-  billNo         String       @unique @map("bill_no") @db.VarChar(30)
+  /// POI/<seller code>/2026-27/000001 (POI/2026-27/000001 before Q65) — never reused.
+  billNo         String       @unique @map("bill_no") @db.VarChar(60)
   /// Indian financial year label, e.g. 2026-27.
   fy             String       @db.VarChar(7)
   seq            Int
@@ -3706,4 +3749,301 @@ model ReportExport {
   @@index([distributorId])
   @@index([officerId])
   @@map("sct_report_exports")
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════════
+// SCT Farmer App API (Farmer App API doc: auth A1–A6, common C1–C21, farmer F1–F7). RBAC models untouched:
+// user ids below are plain uuids without relations.
+// ══════════════════════════════════════════════════════════════════════════════════════════════════
+
+// ─── Farmer / app OTP auth (A1–A6, F1.3, F2.8–F2.9, F2.19–F2.20) ────────────────────────────────
+
+/// Which mobile app a login, session or device token belongs to.
+enum AppClient {
+  FARMER
+  DISTRIBUTOR
+  OFFICER
+
+  @@map("app_client")
+}
+
+enum OtpPurpose {
+  LOGIN
+  MOBILE_CHANGE
+  ACCOUNT_DELETE
+
+  @@map("otp_purpose")
+}
+
+enum AccountDeletionStatus {
+  SUBMITTED
+  /// Personal data anonymised by the daily job after farmer.deletionGraceDays.
+  ANONYMISED
+  /// The farmer was restored by an administrator before anonymisation.
+  CANCELLED
+
+  @@map("account_deletion_status")
+}
+
+/// One OTP sent by SMS. Hash only; only the latest row of a scope can be verified.
+/// Scope: (app, purpose, mobile) for LOGIN; (app, purpose, userId) for MOBILE_CHANGE / ACCOUNT_DELETE.
+model OtpRequest {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  app           AppClient
+  purpose       OtpPurpose
+  countryCode   String     @default("+91") @map("country_code") @db.VarChar(5)
+  mobile        String     @db.VarChar(10)
+  /// RBAC user id asking (MOBILE_CHANGE / ACCOUNT_DELETE). No relation: RBAC models stay untouched.
+  userId        String?    @map("user_id") @db.Uuid
+  otpHash       String     @map("otp_hash") @db.VarChar(64)
+  isResend      Boolean    @default(false) @map("is_resend")
+  expiresAt     DateTime   @map("expires_at") @db.Timestamptz(6)
+  wrongAttempts Int        @default(0) @map("wrong_attempts")
+  blockedUntil  DateTime?  @map("blocked_until") @db.Timestamptz(6)
+  consumedAt    DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  deviceId      String?    @map("device_id") @db.VarChar(100)
+  ipAddress     String?    @map("ip_address") @db.VarChar(45)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([app, purpose, mobile, createdAt])
+  @@index([app, purpose, userId, createdAt])
+  @@index([createdAt])
+  @@map("sct_otp_requests")
+}
+
+/// Mobile → RBAC user of an app login (created at the first OTP login; a farmer may not have a profile yet).
+model AppAccount {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  app       AppClient
+  mobile    String    @db.VarChar(10)
+  userId    String    @map("user_id") @db.Uuid
+  /// Language chosen before login (A3), used at registration: en, hi or mr.
+  language  String?   @db.VarChar(5)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([app, mobile])
+  @@unique([app, userId])
+  @@map("sct_app_accounts")
+}
+
+/// A mobile-app login session = one refresh-token family (refresh_tokens.family_id) on one device.
+model AppSession {
+  /// = refresh_tokens.family_id (no FK: RBAC table).
+  familyId        String    @id @map("family_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  app             AppClient
+  deviceId        String    @map("device_id") @db.VarChar(100)
+  platform        String?   @db.VarChar(10)
+  appVersion      String?   @map("app_version") @db.VarChar(20)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastRefreshedAt DateTime? @map("last_refreshed_at") @db.Timestamptz(6)
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+  /// LOGOUT, REPLACED, MOBILE_CHANGED, ACCOUNT_DELETED, REUSE, INACTIVE
+  endReason       String?   @map("end_reason") @db.VarChar(20)
+
+  @@index([userId, app, endedAt])
+  @@index([app, deviceId])
+  @@map("sct_app_sessions")
+}
+
+/// FCM registration token of one app install (A6). Push is sent to the user's tokens.
+model DeviceToken {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  app             AppClient
+  deviceId        String    @map("device_id") @db.VarChar(100)
+  userId          String    @map("user_id") @db.Uuid
+  platform        String    @db.VarChar(10)
+  fcmToken        String    @map("fcm_token") @db.VarChar(512)
+  appVersion      String?   @map("app_version") @db.VarChar(20)
+  sessionFamilyId String?   @map("session_family_id") @db.Uuid
+  lastSeenAt      DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([app, deviceId])
+  @@index([userId, app])
+  @@index([fcmToken])
+  @@map("sct_device_tokens")
+}
+
+/// Farmer self-deletion (F2.20). The profile is soft-deleted at once; the daily job anonymises it later.
+model AccountDeletion {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmerId    String                @map("farmer_id") @db.Uuid
+  userId      String?               @map("user_id") @db.Uuid
+  reason      String?               @db.VarChar(500)
+  status      AccountDeletionStatus @default(SUBMITTED)
+  requestedAt DateTime              @default(now()) @map("requested_at") @db.Timestamptz(6)
+  processedAt DateTime?             @map("processed_at") @db.Timestamptz(6)
+
+  farmer FarmerProfile @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+
+  @@index([status, requestedAt])
+  @@index([farmerId])
+  @@map("sct_account_deletions")
+}
+
+// ─── Common APIs (C21 legal pages) ───────────────────────────────────────────────────────────────
+
+/// Static pages of the apps (Farmer F07 / F51; Common C21): terms, privacy, about. FAQ comes from Knowledge → FAQs.
+/// One set for all apps. Text per language: { "en": "...", "mr": "...", "hi": "..." } (English required).
+model LegalPage {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// terms | privacy | about
+  type        String   @unique @db.VarChar(20)
+  title       Json
+  contentHtml Json     @map("content_html")
+  /// IST date shown as the page version (YYYY-MM-DD).
+  version     String   @db.VarChar(10)
+  /// RBAC user id (no relation, so the RBAC models stay untouched).
+  updatedById String?  @map("updated_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("sct_legal_pages")
+}
+
+// ─── Farmer profile (F2.10 notification toggles) ─────────────────────────────────────────────────
+
+/// Farmer App optional notification toggles (F2.10). No row = default (enabled). Locked keys are never stored.
+model FarmerNotificationPref {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmerId  String   @map("farmer_id") @db.Uuid
+  /// e.g. ANNOUNCEMENTS (catalog in src/modules/farmer-app/profile.prefs.ts)
+  key       String   @db.VarChar(40)
+  enabled   Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmer FarmerProfile @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@unique([farmerId, key])
+  @@map("sct_farmer_notification_prefs")
+}
+
+// ─── Mandatory education (F3.4 / F3.7) and dashboard weather (F4.1 / F4.2) ──────────────────────
+
+/// One playback / reading session of a progress row (Farmer app F3.4 / F3.7). Idempotent merge target.
+model ContentViewSession {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  progressId      String   @map("progress_id") @db.Uuid
+  /// Generated by the app per playback / reader opening ("_" when an article call sends none).
+  sessionId       String   @map("session_id") @db.VarChar(64)
+  /// Videos: union of ranges played in this session.
+  segments        Json     @default("[]")
+  watchedSec      Int      @default(0) @map("watched_sec")
+  lastPositionSec Int      @default(0) @map("last_position_sec")
+  /// Articles: foreground time of this session (max of what the app sent).
+  timeSpentSec    Int      @default(0) @map("time_spent_sec")
+  startedAt       DateTime @default(now()) @map("started_at") @db.Timestamptz(6)
+  lastSeenAt      DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  progress ContentProgress @relation(fields: [progressId], references: [id], onDelete: Cascade)
+
+  @@unique([progressId, sessionId])
+  @@map("sct_content_view_sessions")
+}
+
+/// Player events (seeks from → to, pause, play, exit, end) sent by the Farmer app (F3.4). Re-sent offline batches are deduplicated.
+model ContentProgressEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  progressId String   @map("progress_id") @db.Uuid
+  sessionId  String   @map("session_id") @db.VarChar(64)
+  /// SEEK_FORWARD / SEEK_BACKWARD / PAUSE / PLAY / EXIT / END
+  type       String   @db.VarChar(20)
+  fromSec    Int?     @map("from_sec")
+  toSec      Int?     @map("to_sec")
+  atSec      Int?     @map("at_sec")
+  /// Device time of the event (log only; never an official time).
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+  dedupeKey  String   @map("dedupe_key") @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  progress ContentProgress @relation(fields: [progressId], references: [id], onDelete: Cascade)
+
+  @@unique([progressId, dedupeKey])
+  @@index([progressId, type])
+  @@map("sct_content_progress_events")
+}
+
+/// Server-side weather cache per rounded coordinate (≈1 km) and provider (Farmer app F4.1 / F4.2).
+model WeatherCache {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cacheKey  String   @unique @map("cache_key") @db.VarChar(80)
+  provider  String   @db.VarChar(20)
+  latitude  Decimal  @db.Decimal(9, 6)
+  longitude Decimal  @db.Decimal(9, 6)
+  /// Language-neutral WeatherData (codes, numbers, place name).
+  payload   Json
+  fetchedAt DateTime @map("fetched_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([fetchedAt])
+  @@map("sct_weather_cache")
+}
+
+// ─── Farm / plantation submits (F5.7, F6.4 Idempotency-Key replay; generic) ──────────────────────
+
+enum IdempotencyStatus {
+  PENDING
+  DONE
+
+  @@map("idempotency_status")
+}
+
+/// Farmer App submits with an Idempotency-Key (F5.7, F6.4): one row per (user, endpoint, key). Same key + same body
+/// replays the stored response; a different body → 409 DUPLICATE_SUBMISSION. Rows older than 30 days are removed lazily.
+model IdempotencyRecord {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// RBAC user id (no relation, so the RBAC models stay untouched).
+  userId         String            @map("user_id") @db.Uuid
+  /// "POST /farmer/plantations" or "POST /farmer/schedule/activities/<id>/complete".
+  scope          String            @db.VarChar(120)
+  key            String            @db.VarChar(64)
+  /// sha256 hex of the canonical request body.
+  requestHash    String            @map("request_hash") @db.Char(64)
+  status         IdempotencyStatus @default(PENDING)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([userId, scope, key])
+  @@index([userId, createdAt])
+  @@map("sct_idempotency_records")
+}
+
+// ─── Knowledge Centre saved items (F7.12 / F7.13) ────────────────────────────────────────────────
+
+/// Farmer App F7.12 / F7.13: kind of a saved Knowledge Centre item.
+enum SavedContentType {
+  VIDEO
+  ARTICLE
+
+  @@map("saved_content_type")
+}
+
+/// A Knowledge Centre video / article a farmer saved (Farmer App Module 10, F30). One row per farmer and item;
+/// archived items stay saved but are not listed.
+model SavedContent {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Farmer profile id.
+  farmerId  String           @map("farmer_id") @db.Uuid
+  type      SavedContentType
+  contentId String           @map("content_id") @db.Uuid
+  /// = savedAt.
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmer  FarmerProfile @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  content ContentItem   @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([farmerId, contentId])
+  @@index([farmerId, type, createdAt])
+  @@index([contentId])
+  @@map("sct_saved_content")
 }

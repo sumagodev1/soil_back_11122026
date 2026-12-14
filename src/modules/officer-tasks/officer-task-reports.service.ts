@@ -57,7 +57,7 @@ function reportWhere(access: AccessContext, q: TaskReportsQuery | ExportTaskRepo
 }
 const reportOrder = (q: { sortBy: 'completedAt' | 'endAt'; sortOrder: 'asc' | 'desc' }) => [
   { [q.sortBy]: q.sortOrder },
-  { id: 'asc' as const },
+  { id: 'desc' as const },
 ];
 const reportInclude = {
   officer: { select: officerRefSelect },

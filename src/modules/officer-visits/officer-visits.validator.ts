@@ -71,15 +71,13 @@ const assignedFilters = {
   targetType: z.enum(TARGET_TYPES, 'Use targetType=FARMER or ENQUIRY').optional(),
   ...range,
 };
-const assignedSort = { sortOrder: z.enum(['asc', 'desc']).default('asc') };
-export const assignedVisitsQuery = listQuerySchema(['dueDate', 'assignedAt'] as const, 'dueDate', {
-  ...assignedFilters,
-  ...assignedSort,
-}).refine(fromBeforeTo, rangeIssue);
+export const assignedVisitsQuery = listQuerySchema(['dueDate', 'assignedAt'] as const, 'assignedAt', assignedFilters).refine(
+  fromBeforeTo,
+  rangeIssue,
+);
 export type AssignedVisitsQuery = z.infer<typeof assignedVisitsQuery>;
-export const assignedVisitsExportQuery = listQuerySchema(['dueDate', 'assignedAt'] as const, 'dueDate', {
+export const assignedVisitsExportQuery = listQuerySchema(['dueDate', 'assignedAt'] as const, 'assignedAt', {
   ...assignedFilters,
-  ...assignedSort,
   format: exportFormat,
 }).refine(fromBeforeTo, rangeIssue);
 export type AssignedVisitsExportQuery = z.infer<typeof assignedVisitsExportQuery>;

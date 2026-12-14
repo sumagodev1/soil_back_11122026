@@ -135,6 +135,22 @@ describe('Designations API (SCT)', () => {
     expect(await prisma.auditLog.count({ where: { entityId: id, action: { startsWith: 'DESIGNATION_' } } })).toBe(5);
   });
 
+  it('sort=newest lists the newest designation first; the default keeps the sort order (pickers)', async () => {
+    const admin = await superAdmin();
+    const s = uid();
+    const first = (await post('/designations', { code: code('NA'), name: `Order A ${s}`, sortOrder: 1 })).body.data.id as string;
+    const second = (await post('/designations', { code: code('NB'), name: `Order B ${s}`, sortOrder: 2 })).body.data.id as string;
+    const ids = async (query: Record<string, string>) =>
+      (
+        await api()
+          .get(`${P}/designations`)
+          .query({ search: s, ...query })
+          .set(bearer(admin.token))
+      ).body.data.map((d: { id: string }) => d.id);
+    expect(await ids({ sort: 'newest' })).toEqual([second, first]);
+    expect(await ids({})).toEqual([first, second]);
+  });
+
   it('uses the RBAC permissions', async () => {
     const reader = await createUser({ 'designations:list': 'ALL' });
     expect((await api().get(`${P}/designations`).set(bearer(reader.token))).status).toBe(200);

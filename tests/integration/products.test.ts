@@ -100,6 +100,19 @@ describe('Products & prices (SCT)', () => {
     await prisma.tier.updateMany({ where: { code: `PX_${t}` }, data: { isActive: false } });
   });
 
+  it('lists the newest product first by default; sortBy name still works', async () => {
+    const categoryId = await category();
+    const tag = `Newest ${uid()}`;
+    const make = async (n: string) =>
+      (await call('post', '/products', { name: `${tag} ${n}`, categoryId, packs: [{ sizeValue: 1, unit: 'KG' }] })).body.data.id as string;
+    const a = await make('A');
+    const b = await make('B');
+    const ids = async (q = '') =>
+      ((await call('get', `/products?limit=100&search=${encodeURIComponent(tag)}${q}`)).body.data as { id: string }[]).map((p) => p.id);
+    expect(await ids()).toEqual([b, a]);
+    expect(await ids('&sortBy=name&sortOrder=asc')).toEqual([a, b]);
+  });
+
   it('uses the products permissions', async () => {
     const viewer = await createUser({ 'products:list': 'ALL' });
     expect((await call('get', '/products', undefined, viewer.token)).status).toBe(200);

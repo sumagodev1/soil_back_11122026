@@ -119,6 +119,7 @@ describe('Farmer app: meetings', () => {
     const join = await call('post', `/farmer/meetings/${soon.id}/join`, undefined, f.session!);
     expect(join.status, JSON.stringify(join.body)).toBe(200);
     expect(join.body.data).toEqual({
+      joinMethod: 'SDK',
       sdkKey: 'TEST',
       signature: expect.stringMatching(/^SIMULATED\./),
       meetingNumber: soon.zoomMeetingId,

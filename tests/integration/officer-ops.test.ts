@@ -193,6 +193,19 @@ describe('Critical farmers (A13) and the Officer app (O6)', () => {
     expect((await as(o2.session!).get(`/officer/critical-farmers/${f.id}`)).status).toBe(200);
     expect((await as(o.session!).get(`/officer/critical-farmers/${f.id}`)).status).toBe(403);
   });
+
+  it('admin list: the most recently marked farmer first by default (not the last activity)', async () => {
+    const o = await newOfficer();
+    const [older, newer] = [await farmerOf(o), await farmerOf(o)];
+    expect((await call('post', '/critical-farmers', { farmerId: older.id, priority: 'HIGH', reason: REASON })).status).toBe(201);
+    expect((await call('post', '/critical-farmers', { farmerId: newer.id, priority: 'CRITICAL', reason: REASON })).status).toBe(201);
+    // Activity on the older record (resolve) does not move it above the newer one.
+    expect((await call('post', `/critical-farmers/${older.id}/resolve`, {})).status).toBe(200);
+    const ids = async (q = '') =>
+      (await call('get', `/critical-farmers?officerId=${o.id}${q}`)).body.data.map((x: { farmerId: string }) => x.farmerId);
+    expect(await ids()).toEqual([newer.id, older.id]);
+    expect(await ids('&sortBy=lastActivityAt')).toEqual([older.id, newer.id]);
+  });
 });
 
 describe('Weekly distributor reports (A14, O8)', () => {

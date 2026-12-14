@@ -65,7 +65,7 @@ export const alertsService = {
       prisma.scheduleAlert.findMany({
         where,
         include: alertInclude,
-        orderBy: [{ [q.sortBy]: q.sortOrder }, { createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ [q.sortBy]: q.sortOrder }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       }),

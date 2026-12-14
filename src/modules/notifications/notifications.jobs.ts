@@ -9,6 +9,9 @@ import { runSupportJobs } from '../support/support.jobs';
 import { runTaskJobs } from '../field-work/tasks.jobs';
 import { runFieldOpsJobs } from '../field-work/field-ops.jobs';
 import { getSetting } from '../settings/settings.service';
+import { runAppAuthJobs } from '../app-auth/app-auth.jobs';
+import { runFarmerHomeJobs } from '../farmer-app/education.jobs';
+import { runCommerceJobs } from '../commerce/commerce.jobs';
 import { notify } from './notifications.engine';
 import { notificationsService } from './notifications.service';
 
@@ -21,6 +24,7 @@ import { notificationsService } from './notifications.service';
  * - support (step 15): resolved tickets auto-close after Settings → support.autoCloseDays (first tick of the IST day;
  *   a failure is logged and never stops the other jobs);
  * - meetings (step 16): due meeting reminders on every tick (a failure is logged and never stops the other jobs).
+ * - commerce (Q194 / Q79): orders still Submitted after orders.supplierReminderDays days → one reminder a day.
  * Each daily job records its run in sct_job_runs, so a restart (or a second instance) never repeats it.
  */
 export { istNow, once };
@@ -65,6 +69,19 @@ export async function runJobsTick(now = new Date()) {
   } catch (err) {
     logger.error({ err }, 'Report jobs failed');
   }
+  // Farmer App API: OTP / session cleanup and account anonymisation; education reminders and weather cache cleanup.
+  try {
+    await runAppAuthJobs(now);
+  } catch (err) {
+    logger.error({ err }, 'App auth jobs failed');
+  }
+  try {
+    await runFarmerHomeJobs(now);
+  } catch (err) {
+    logger.error({ err }, 'Farmer home jobs failed');
+  }
+  // Commerce (Q194 / Q79): daily reminder about orders still awaiting the supplier's response (logs its own failures).
+  await runCommerceJobs(now);
 }
 
 export function startSctJobs(): NodeJS.Timeout {

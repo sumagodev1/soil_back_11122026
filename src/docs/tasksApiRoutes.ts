@@ -45,9 +45,9 @@ const STALE =
 const VIEW_TOO = (action: string, view: string) =>
   `Scope is checked on ${action} AND ${view}: a caller who cannot open the record (OWN on someone else's) gets 403.`;
 const DIST_FILTERS =
-  'search (title), taskTypeId, state (OPEN | CLOSED | CANCELLED), hasOverdue, toReview (true / false), distributorId (has a copy), villageId (the task village is it or inside it), from / to (due IST date), sortBy dueAt (default) | createdAt, sortOrder (default desc).';
+  'search (title), taskTypeId, state (OPEN | CLOSED | CANCELLED), hasOverdue, toReview (true / false), distributorId (has a copy), villageId (the task village is it or inside it), from / to (due IST date), sortBy createdAt (default; newest task first) | dueAt, sortOrder (default desc).';
 const OFFICER_FILTERS =
-  'search (title, officer name / code), officerId, designationId, status (comma list), source (ADMIN_ASSIGNED | OFFICER_CREATED), priorityId, categoryId, late, batchId, from / to (IST dates; the start–end period overlaps), sortBy startAt | endAt (default) | createdAt, sortOrder (default desc).';
+  'search (title, officer name / code), officerId, designationId, status (comma list), source (ADMIN_ASSIGNED | OFFICER_CREATED), priorityId, categoryId, late, batchId, from / to (IST dates; the start–end period overlaps), sortBy createdAt (default; newest task first) | startAt | endAt, sortOrder (default desc).';
 const REPORT_FILTERS =
   'search, officerId, designationId, source, priorityId, categoryId, reviewStatus (NOT_REVIEWED | REVIEWED), late, from / to (completed IST date), sortBy completedAt (default) | endAt, sortOrder (default desc).';
 const DAILY_FILTERS =
@@ -472,7 +472,7 @@ export const tasksApiRoutes: RouteDoc[] = [
     path: '/officer-distributor-map',
     tag: 'Officer–Distributor Mapping',
     summary: 'Live distributors with their current officer',
-    description: `search (business / owner name, code, mobile), officerId, mapped (mapped | unmapped), tierId, locationId (an assigned area overlaps it), accountStatus (default ACTIVE; ALL = every status), sortBy businessName (default) | mappedAt, sortOrder (default asc). mappedAt / mappedBy come from the mapping history (null when unknown). ${OWN_MAP}`,
+    description: `search (business / owner name, code, mobile), officerId, mapped (mapped | unmapped), tierId, locationId (an assigned area overlaps it), accountStatus (default ACTIVE; ALL = every status), sortBy createdAt (default: newest distributor first) | businessName | mappedAt, sortOrder (default desc). mappedAt / mappedBy come from the mapping history (null when unknown). ${OWN_MAP}`,
     auth: 'bearer',
     permissions: ['officer_distributor_map:list'],
     query: mappingListQuery,

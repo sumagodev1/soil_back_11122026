@@ -224,7 +224,7 @@ export const profileFields = {
   cropIds: z.array(z.uuid()).max(20, 'Up to 20 crops').transform(unique).optional(),
   isSctVedicUser: z.boolean().nullable().optional(),
   fieldOfficerAppointed: z.boolean().optional(),
-  offices: z.array(office).max(10, 'Up to 10 offices').optional(),
+  offices: z.array(office).max(1, 'Only one office can be added').optional(),
   fieldOfficers: fieldOfficers.optional(),
 };
 

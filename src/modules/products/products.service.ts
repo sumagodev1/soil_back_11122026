@@ -128,7 +128,7 @@ export const productsService = {
     };
     const { skip, take } = paging(q.page, q.limit);
     const [rows, total] = await prisma.$transaction([
-      prisma.product.findMany({ where, include, orderBy: { [q.sortBy]: q.sortOrder }, skip, take }),
+      prisma.product.findMany({ where, include, orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'desc' }], skip, take }),
       prisma.product.count({ where }),
     ]);
     return paginated(await toDtos(rows, tiers), total, q.page, q.limit);

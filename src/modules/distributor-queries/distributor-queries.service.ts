@@ -93,7 +93,7 @@ export const queriesService = {
       prisma.distributorQuery.findMany({
         where,
         include: queryInclude,
-        orderBy: [{ [q.sortBy]: q.sortOrder }, { createdAt: q.sortOrder }, { id: 'asc' }],
+        orderBy: [{ [q.sortBy]: q.sortOrder }, { createdAt: q.sortOrder }, { id: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       }),

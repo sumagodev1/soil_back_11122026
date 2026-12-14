@@ -86,8 +86,8 @@ async function visitWhere(access: AccessContext, key: string, q: FarmVisitsQuery
 }
 const visitOrder = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.DistributorFarmVisitOrderByWithRelationInput[] =>
   q.sortBy === 'distance'
-    ? [{ distanceFromFarmM: { sort: q.sortOrder, nulls: 'last' } }, { visitedAt: 'desc' }, { id: 'asc' }]
-    : [{ visitedAt: q.sortOrder }, { id: 'asc' }];
+    ? [{ distanceFromFarmM: { sort: q.sortOrder, nulls: 'last' } }, { visitedAt: 'desc' }, { id: 'desc' }]
+    : [{ visitedAt: q.sortOrder }, { id: 'desc' }];
 
 // ── Farmer visit requests ───────────────────────────────────────────────────
 async function requestWhere(access: AccessContext, key: string, q: FarmerRequestsQuery | FarmerRequestsExportQuery) {
@@ -110,8 +110,8 @@ async function requestWhere(access: AccessContext, key: string, q: FarmerRequest
 }
 const requestOrder = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.FarmVisitRequestOrderByWithRelationInput[] =>
   q.sortBy === 'scheduledOn'
-    ? [{ createdAt: q.sortOrder }, { id: 'asc' }]
-    : [{ visitDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'asc' }];
+    ? [{ createdAt: q.sortOrder }, { id: 'desc' }]
+    : [{ visitDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'desc' }];
 
 // ── Distributor visit requests ──────────────────────────────────────────────
 async function seniorWhere(access: AccessContext, key: string, q: SeniorRequestsQuery | SeniorRequestsExportQuery) {
@@ -135,8 +135,8 @@ async function seniorWhere(access: AccessContext, key: string, q: SeniorRequests
 }
 const seniorOrder = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.SeniorVisitRequestOrderByWithRelationInput[] =>
   q.sortBy === 'preferredDate'
-    ? [{ preferredDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'asc' }]
-    : [{ createdAt: q.sortOrder }, { id: 'asc' }];
+    ? [{ preferredDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'desc' }]
+    : [{ createdAt: q.sortOrder }, { id: 'desc' }];
 
 const STATUS_TEXT: Record<string, string> = {
   SCHEDULED: 'Scheduled',

@@ -92,8 +92,7 @@ export const unassignedQuery = listQuerySchema(['createdAt', 'code', 'firstName'
   missing: z.enum(['officer', 'distributor', 'any']).default('any'),
   locationId: z.uuid().optional(),
   source: z.enum(['MANUAL', 'APP']).optional(),
-  /** Oldest first by default: the longest-waiting farmers come first. */
-  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  // Newest first by default (sortBy createdAt, sortOrder desc).
 });
 
 const oneOfBoth = (v: { officerId?: string; distributorId?: string }) => !!v.officerId || !!v.distributorId;

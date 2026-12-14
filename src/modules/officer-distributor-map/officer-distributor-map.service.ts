@@ -140,11 +140,11 @@ export const officerMappingService = {
       });
     const where = { AND: and };
     const total = await prisma.distributorProfile.count({ where });
-    if (q.sortBy === 'businessName') {
+    if (q.sortBy !== 'mappedAt') {
       const rows = await prisma.distributorProfile.findMany({
         where,
         select: rowSelect,
-        orderBy: [{ businessName: q.sortOrder }, { id: 'asc' }],
+        orderBy: q.sortBy === 'createdAt' ? [{ createdAt: q.sortOrder }, { id: 'desc' }] : [{ businessName: q.sortOrder }, { id: 'asc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       });

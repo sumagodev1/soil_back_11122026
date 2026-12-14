@@ -101,13 +101,13 @@ const taskFilters = {
   to: istDayField.optional(),
 };
 const taskSort = ['startAt', 'endAt', 'createdAt'] as const;
-export const officerTasksQuery = listQuerySchema(taskSort, 'endAt', taskFilters).refine(fromBeforeTo, rangeIssue);
+export const officerTasksQuery = listQuerySchema(taskSort, 'createdAt', taskFilters).refine(fromBeforeTo, rangeIssue);
 export type OfficerTasksQuery = z.infer<typeof officerTasksQuery>;
 export const exportOfficerTasksQuery = z
   .object({
     search: searchField,
     ...taskFilters,
-    sortBy: z.enum(taskSort).default('endAt'),
+    sortBy: z.enum(taskSort).default('createdAt'),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
     format: exportFormat,
   })

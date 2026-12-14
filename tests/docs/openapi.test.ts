@@ -21,6 +21,11 @@ function declaredRoutes(): string[] {
   for (const dir of readdirSync(join(SRC, 'modules'))) {
     for (const f of readdirSync(join(SRC, 'modules', dir))) if (f.endsWith('.routes.ts')) files.push(join(SRC, 'modules', dir, f));
   }
+  // Sub-routers mounted without a path inside a mounted router (`distributorAppRouter.use(distributorNetworkRouter)`).
+  for (let pass = 0; pass < 3; pass++)
+    for (const file of files)
+      for (const m of readFileSync(file, 'utf8').matchAll(/(\w+)\.use\(\s*(\w+Router)\s*\)/g))
+        if (mounts.has(m[1]!) && !mounts.has(m[2]!)) mounts.set(m[2]!, mounts.get(m[1]!)!);
   const out: string[] = [];
   for (const file of files) {
     for (const m of readFileSync(file, 'utf8').matchAll(/(\w+)\.(get|post|put|patch|delete)\(\s*'([^']*)'/g)) {

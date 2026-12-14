@@ -104,13 +104,13 @@ const taskFilters = {
   to: istDayField.optional(),
 };
 const taskSort = ['dueAt', 'createdAt'] as const;
-export const distributorTasksQuery = listQuerySchema(taskSort, 'dueAt', taskFilters).refine(fromBeforeTo, rangeIssue);
+export const distributorTasksQuery = listQuerySchema(taskSort, 'createdAt', taskFilters).refine(fromBeforeTo, rangeIssue);
 export type DistributorTasksQuery = z.infer<typeof distributorTasksQuery>;
 export const exportDistributorTasksQuery = z
   .object({
     search: searchField,
     ...taskFilters,
-    sortBy: z.enum(taskSort).default('dueAt'),
+    sortBy: z.enum(taskSort).default('createdAt'),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
     format: exportFormat,
   })

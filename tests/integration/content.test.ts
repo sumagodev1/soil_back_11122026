@@ -151,6 +151,12 @@ describe('Content workflow (SCT)', () => {
     expect(await faqOrder()).toEqual([b.id, a.id]);
     expect((await call(admin, 'post', `/content/faqs/${a.id}/move`, { direction: 'up' })).status).toBe(200);
     expect(await faqOrder()).toEqual([a.id, b.id]);
+    // The admin table's default order: newest first (b was created after a), whatever the app order.
+    expect(
+      (await call(admin, 'get', '/content/faqs?limit=100')).body.data
+        .map((x: { id: string }) => x.id)
+        .filter((x: string) => [a.id, b.id].includes(x)),
+    ).toEqual([b.id, a.id]);
     expect(
       (await call(admin, 'get', `/content/faqs?search=${encodeURIComponent(a.title.en.slice(-8))}`)).body.data.map(
         (x: { id: string }) => x.id,

@@ -21,6 +21,8 @@ export const listDesignationsQuery = z.object({
     .transform((v) => v || undefined),
   status: z.enum(['active', 'inactive']).optional(),
   deleted: booleanQuery.optional(),
+  /** `order` (default): the list order (sortOrder, name), as dropdowns use it. `newest`: newest first (the admin table). */
+  sort: z.enum(['order', 'newest']).default('order'),
 });
 
 export const createDesignationSchema = z.strictObject({

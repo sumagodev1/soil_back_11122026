@@ -55,6 +55,8 @@ import {
   type ActivityQuery,
   type MyDistributorsQuery,
 } from './officer-distributors';
+import { officerProfileRouter } from './officer-app.profile.routes';
+import { officerFarmersRouter } from './officer-farmers.routes';
 
 /**
  * Mounted at /api/v1/officer: the Officer app's tasks (O2.1–O2.6) and Daily Work Report (O3.1), step 18a.
@@ -249,3 +251,9 @@ officerAppRouter.get('/weekly-reports/:reportId', uuidParam('reportId'), async (
 officerAppRouter.get('/announcements/:id', uuidParam('id'), async (req: Request, res: Response) => {
   sendSuccess(res, await announcementsAppService.get(me(res), param(req, 'id'), apiBase(req)));
 });
+
+// Officer App API O1.1–O1.3: profile, language and dashboard.
+officerAppRouter.use(officerProfileRouter);
+
+// Officer App API O4.2–O4.6: farmer record (details, schedule, remarks, editable fields, update).
+officerAppRouter.use(officerFarmersRouter);

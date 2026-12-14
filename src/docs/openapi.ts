@@ -1,6 +1,20 @@
 import { z, type ZodType } from 'zod';
 import { env } from '../config/env';
 import { apiRoutes, type RouteDoc } from './apiRoutes';
+import { appAuthSchemas } from './farmerAppAuthApiRoutes';
+import { commonAppSchemas } from './farmerAppCommonApiRoutes';
+import { farmerProfileSchemas } from './farmerAppProfileApiRoutes';
+import { farmerHomeSchemas } from './farmerAppEducationApiRoutes';
+import { farmExtraSchemas } from './farmerAppFarmApiRoutes';
+import { farmerContentSchemas } from './farmerAppContentApiRoutes';
+import { farmerInvoicesSchemas } from './farmerAppInvoicesApiRoutes';
+import { distributorNetworkSchemas } from './distributorAppNetworkApiRoutes';
+import { distributorAuthSchemas } from './distributorAppAuthApiRoutes';
+import { distributorLearningSchemas } from './distributorAppLearningApiRoutes';
+import { distributorFarmersSchemas } from './distributorAppFarmersApiRoutes';
+import { officerAuthSchemas } from './officerAppAuthApiRoutes';
+import { officerFarmersSchemas } from './officerAppFarmersApiRoutes';
+import { officerFieldPermissionsSchemas } from './officerFieldPermissionsApiRoutes';
 
 type Json = Record<string, unknown>;
 
@@ -438,6 +452,13 @@ const schemas: Record<string, Json> = {
       }),
     ),
     summary: obj({ total: int, valid: int, errors: int, create: { type: 'object' }, updateVillages: int }),
+  }),
+  LocationPathCreated: obj({
+    village: ref('Location'),
+    created: {
+      ...obj({ state: bool, division: bool, district: bool, taluka: bool }),
+      description: 'Which parent levels this request created (false = an existing one was reused, or no Division)',
+    },
   }),
   OtherVillage: obj(
     {
@@ -1062,6 +1083,22 @@ const schemas: Record<string, Json> = {
   ...monitoringSchemas(),
   // Step 20: dashboard views, reports & downloads.
   ...reportsSchemas(),
+  // Farmer App API: each group's component schemas live in its src/docs/farmerApp*ApiRoutes.ts (last, so they may
+  // also extend an existing component).
+  ...appAuthSchemas(),
+  ...commonAppSchemas(),
+  ...farmerProfileSchemas(),
+  ...farmerHomeSchemas(),
+  ...farmExtraSchemas(),
+  ...farmerContentSchemas(),
+  ...farmerInvoicesSchemas(),
+  ...distributorNetworkSchemas(),
+  ...distributorAuthSchemas(),
+  ...distributorLearningSchemas(),
+  ...distributorFarmersSchemas(),
+  ...officerAuthSchemas(),
+  ...officerFarmersSchemas(),
+  ...officerFieldPermissionsSchemas(),
 };
 
 /** Step 14 response schemas. Dates without time are IST calendar dates (YYYY-MM-DD). */
@@ -1082,6 +1119,41 @@ function scheduleSchemas(): Record<string, Json> {
   const officer = { type: ['object', 'null'], properties: { id: uuid, code: str, name: str } };
   const distributor = { type: ['object', 'null'], properties: { id: uuid, code: str, businessName: str } };
   const lang3 = obj({ en: str, mr: str, hi: str }, ['en']);
+  // Required keys of Plantation / Farm (admin responses too); the Farmer App doc names added below are farmer-only.
+  const PLANTATION_KEYS = [
+    'id',
+    'farm',
+    'crop',
+    'variety',
+    'season',
+    'plantationDate',
+    'area',
+    'areaUnit',
+    'remarks',
+    'status',
+    'harvestedAt',
+    'photoKeys',
+    'schedule',
+    'isLateRegistration',
+    'missedBeforeRegistration',
+    'registeredAt',
+    'updatedAt',
+    'counts',
+    'compliancePercent',
+  ];
+  const FARM_KEYS = [
+    'id',
+    'name',
+    'village',
+    'latitude',
+    'longitude',
+    'totalArea',
+    'areaUnit',
+    'irrigationSource',
+    'soilType',
+    'createdAt',
+    'plantations',
+  ];
   const compliance = {
     type: ['integer', 'null'],
     description:
@@ -1178,44 +1250,74 @@ function scheduleSchemas(): Record<string, Json> {
       },
     }),
     ActivityCounts: obj({ upcoming: int, dueToday: int, completed: int, missed: int }),
-    Plantation: obj({
-      id: uuid,
-      farm: named,
-      crop: named,
-      variety: nstr,
-      season: { type: ['object', 'null'], properties: { id: uuid, name: str } },
-      plantationDate: date,
-      area: num,
-      areaUnit: nstr,
-      remarks: nstr,
-      status: plantationStatus,
-      harvestedAt: ntime,
-      photoKeys: { ...arr(str), description: 'PLANTATION_PHOTO file keys' },
-      schedule: {
-        type: ['object', 'null'],
-        description: 'The version in use; null when the crop had no published schedule',
-        properties: { id: uuid, version: int },
+    Plantation: obj(
+      {
+        id: uuid,
+        farm: named,
+        crop: named,
+        variety: nstr,
+        season: { type: ['object', 'null'], properties: { id: uuid, name: str } },
+        plantationDate: date,
+        area: num,
+        areaUnit: nstr,
+        remarks: nstr,
+        status: plantationStatus,
+        harvestedAt: ntime,
+        photoKeys: { ...arr(str), description: 'PLANTATION_PHOTO file keys' },
+        schedule: {
+          type: ['object', 'null'],
+          description: 'The version in use; null when the crop had no published schedule',
+          properties: { id: uuid, version: int },
+        },
+        isLateRegistration: bool,
+        missedBeforeRegistration: int,
+        registeredAt: time,
+        updatedAt: { ...time, description: 'Send as expectedUpdatedAt with a correction' },
+        counts: ref('ActivityCounts'),
+        compliancePercent: compliance,
+        // Farmer App API doc names (group "farm"), additive.
+        plantationId: { ...uuid, description: '= id' },
+        varietyId: nuuid,
+        varietyText: nstr,
+        otherDetails: { ...nstr, description: '= remarks' },
+        photos: {
+          ...arr(obj({ fileKey: str, url: nstr })),
+          description: 'PLANTATION_PHOTO files in photoKeys order; url signed on the farmer details / harvest responses, else null',
+        },
+        scheduleAssigned: bool,
+        scheduleVersion: { type: ['integer', 'null'] },
+        scheduleProgress: obj({ completed: int, missed: int, dueToday: int, upcoming: int, total: int }),
+        canDelete: { ...bool, description: 'No activity of the plantation is completed' },
+        canHarvest: { ...bool, description: 'status is ACTIVE' },
       },
-      isLateRegistration: bool,
-      missedBeforeRegistration: int,
-      registeredAt: time,
-      updatedAt: { ...time, description: 'Send as expectedUpdatedAt with a correction' },
-      counts: ref('ActivityCounts'),
-      compliancePercent: compliance,
-    }),
-    Farm: obj({
-      id: uuid,
-      name: str,
-      village: { type: ['object', 'null'], properties: { id: uuid, path: str } },
-      latitude: nnum,
-      longitude: nnum,
-      totalArea: num,
-      areaUnit: nstr,
-      irrigationSource: nstr,
-      soilType: nstr,
-      createdAt: time,
-      plantations: arr(ref('Plantation')),
-    }),
+      PLANTATION_KEYS,
+    ),
+    Farm: obj(
+      {
+        id: uuid,
+        name: str,
+        village: { type: ['object', 'null'], properties: { id: uuid, name: str, path: str } },
+        latitude: nnum,
+        longitude: nnum,
+        totalArea: num,
+        areaUnit: nstr,
+        irrigationSource: nstr,
+        soilType: nstr,
+        createdAt: time,
+        plantations: arr(ref('Plantation')),
+        // Farmer App API doc names (group "farm"), additive.
+        farmId: { ...uuid, description: '= id' },
+        farmName: { ...str, description: '= name' },
+        villageText: { type: 'null', description: 'Not stored (always null)' },
+        location: { type: ['object', 'null'], properties: { latitude: num, longitude: num }, required: ['latitude', 'longitude'] },
+        activePlantations: { ...int, description: 'Number of ACTIVE plantations' },
+        remainingArea: { ...num, description: 'Total area − area of ACTIVE plantations, never below 0' },
+        areaUnitId: nuuid,
+        irrigationSourceId: nuuid,
+        soilTypeId: nuuid,
+      },
+      FARM_KEYS,
+    ),
     CorrectionResult: obj({
       plantation: ref('Plantation'),
       moved: { ...int, description: 'Activities whose dates moved (date correction)' },
@@ -1255,7 +1357,10 @@ function scheduleSchemas(): Record<string, Json> {
       completedAt: ntime,
       completedLate: bool,
       photoRequired: bool,
-      plantation: obj({ id: uuid, status: plantationStatus, crop: named, farm: named }),
+      dayNumber: { ...int, description: '= dayOffset' },
+      cropName: str,
+      plantationName: { ...str, description: '"<crop> – <farm>"' },
+      plantation: obj({ id: uuid, name: str, cropName: str, status: plantationStatus, crop: named, farm: named }),
     }),
     FarmerActivityDetail: {
       allOf: [
@@ -1287,10 +1392,26 @@ function scheduleSchemas(): Record<string, Json> {
           },
           officer: {
             type: ['object', 'null'],
-            description: "The farmer's Officer (Call Officer); null without one",
-            properties: { name: str, mobile: str },
-            required: ['name', 'mobile'],
+            description: "The farmer's Officer (Call Officer); null without one. mobile / phone null when schedule.showOfficerPhone is off",
+            properties: { name: str, mobile: nstr, phone: nstr },
+            required: ['name', 'mobile', 'phone'],
           },
+          titleI18n: lang3,
+          instructionsI18n: lang3,
+          attachments: arr(obj({ fileKey: str, fileName: str, mimeType: str, url: nstr })),
+          linkedProducts: arr(obj({ productId: uuid, name: str, imageUrl: nstr })),
+          completion: {
+            type: ['object', 'null'],
+            description: 'Once COMPLETED, else null',
+            properties: {
+              formData: { type: ['object', 'null'] },
+              photos: arr(obj({ fileKey: str, url: nstr })),
+              note: nstr,
+              completedAt: ntime,
+              completedLate: bool,
+            },
+          },
+          missedOn: { ...ndate, description: 'When MISSED, else null' },
         }),
       ],
     },
@@ -1619,8 +1740,14 @@ function meetingSchemas(): Record<string, Json> {
     DistributorAppMeeting: obj(distributorItem),
     DistributorAppMeetingDetail: obj({ ...distributorItem, agenda: nstr, cancellationReason: nstr }),
     MeetingJoin: obj({
-      sdkKey: str,
-      signature: { ...str, description: 'Meeting SDK JWT (participant role 0, valid 2 hours)' },
+      joinMethod: {
+        type: 'string',
+        enum: ['SDK', 'LINK'],
+        description:
+          'SDK = join in the app with the Meeting SDK (sdkKey + signature); LINK = the Meeting SDK is not configured on the server: open joinUrl (Zoom app / browser)',
+      },
+      sdkKey: { ...nstr, description: 'null when joinMethod is LINK' },
+      signature: { ...nstr, description: 'Meeting SDK JWT (participant role 0, valid 2 hours); null when joinMethod is LINK' },
       meetingNumber: { ...str, description: 'Digits' },
       passcode: str,
       displayName: str,
@@ -3310,14 +3437,33 @@ const errorResponses: Record<number, string> = {
   409: 'Conflict: duplicate value or the record is still in use (CONFLICT)',
   422: 'Validation failed (VALIDATION_ERROR) with field details',
   423: 'Account locked after too many failed sign-ins (ACCOUNT_LOCKED)',
-  429: 'Rate limit exceeded',
+  413: 'File too large (FILE_TOO_LARGE)',
+  426: 'App too old (FORCE_UPDATE, Farmer App API §5.5): X-App-Version is below Settings app.<app>.minVersion (app from X-App-Type; /farmer/* = farmer). details: minVersion, and storeUrl for X-Platform (else storeUrl.android / storeUrl.ios) when configured. Missing or unparsable X-App-Version is never blocked',
+  429: 'Rate limit exceeded; OTP_BLOCKED (details retryAfterSec, Retry-After header) on the OTP routes',
+  503: 'An external service failed (THIRD_PARTY_ERROR), e.g. the SMS provider or the geocoder',
 };
+
+const OTP_SEND_ROUTES = [
+  '/auth/otp/request',
+  '/auth/otp/resend',
+  '/farmer/profile/mobile/request-otp',
+  '/farmer/account/delete/request-otp',
+];
+const OTP_ROUTES = [...OTP_SEND_ROUTES, '/auth/otp/verify', '/farmer/profile/mobile/verify', '/farmer/account'];
+
+/** Paths behind forceUpdateGuard (routes.ts), i.e. the mobile-app routes that can answer 426 FORCE_UPDATE. */
+const FORCE_UPDATE_PATHS = ['/auth/otp/', '/auth/token/refresh', '/common/', '/farmer/'];
 
 function errorCodes(r: RouteDoc): number[] {
   const codes = new Set<number>();
   if (r.auth !== 'public') codes.add(401);
-  if (r.permissions?.length || ['/distributor/', '/farmer/', '/officer/'].some((p) => r.path.startsWith(p))) codes.add(403);
-  if (['{id}', '{token}', '{taskId}', '{distributorId}'].some((p) => r.path.includes(p))) codes.add(404);
+  if (
+    r.permissions?.length ||
+    ['/distributor/', '/farmer/', '/officer/'].some((p) => r.path.startsWith(p)) ||
+    (r.path.startsWith('/common/') && r.auth === 'bearer')
+  )
+    codes.add(403);
+  if (['{id}', '{token}', '{taskId}', '{distributorId}', '{villageId}', '{type}'].some((p) => r.path.includes(p))) codes.add(404);
   if (r.body || r.query || r.path.includes('{id}')) codes.add(422);
   if (['post', 'put', 'patch', 'delete'].includes(r.method) && r.auth === 'bearer') {
     codes.add(400);
@@ -3326,6 +3472,11 @@ function errorCodes(r: RouteDoc): number[] {
   if (r.path === '/auth/login') [403, 423, 429].forEach((c) => codes.add(c));
   if (['/auth/forgot-password', '/auth/reset-password'].includes(r.path)) codes.add(429);
   if (r.path === '/auth/reset-password') codes.add(400);
+  if (OTP_ROUTES.includes(r.path)) codes.add(429);
+  if (OTP_SEND_ROUTES.includes(r.path) || r.path === '/common/geocode/reverse') codes.add(503);
+  if (['/auth/otp/request', '/auth/otp/resend', '/auth/otp/verify'].includes(r.path)) [403, 409].forEach((c) => codes.add(c));
+  if (r.path === '/common/uploads/presign') codes.add(413);
+  if (FORCE_UPDATE_PATHS.some((p) => r.path.startsWith(p)) && r.path !== '/common/app-config') codes.add(426);
   return [...codes].sort();
 }
 

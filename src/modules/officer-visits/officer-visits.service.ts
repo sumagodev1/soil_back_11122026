@@ -120,8 +120,8 @@ function visitWhere(access: AccessContext, key: string, q: OfficerVisitsQuery | 
 }
 const visitOrder = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.OfficerVisitOrderByWithRelationInput[] =>
   q.sortBy === 'distance'
-    ? [{ distanceFromFarmM: { sort: q.sortOrder, nulls: 'last' } }, { visitedAt: 'desc' }, { id: 'asc' }]
-    : [{ visitedAt: q.sortOrder }, { id: 'asc' }];
+    ? [{ distanceFromFarmM: { sort: q.sortOrder, nulls: 'last' } }, { visitedAt: 'desc' }, { id: 'desc' }]
+    : [{ visitedAt: q.sortOrder }, { id: 'desc' }];
 
 // ── Assigned visits ─────────────────────────────────────────────────────────
 function assignedWhere(access: AccessContext, key: string, q: AssignedVisitsQuery | AssignedVisitsExportQuery) {
@@ -145,8 +145,8 @@ function assignedWhere(access: AccessContext, key: string, q: AssignedVisitsQuer
 }
 const assignedOrder = (q: { sortBy: string; sortOrder: 'asc' | 'desc' }): Prisma.AssignedVisitOrderByWithRelationInput[] =>
   q.sortBy === 'assignedAt'
-    ? [{ createdAt: q.sortOrder }, { id: 'asc' }]
-    : [{ dueDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'asc' }];
+    ? [{ createdAt: q.sortOrder }, { id: 'desc' }]
+    : [{ dueDate: q.sortOrder }, { createdAt: 'desc' }, { id: 'desc' }];
 
 // ── Enquiries ───────────────────────────────────────────────────────────────
 const enquiryInclude = {
@@ -223,7 +223,7 @@ async function idsByLastVisit(where: Prisma.FarmerEnquiryWhereInput, order: 'asc
   const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
     `SELECT e.id::text AS id FROM sct_farmer_enquiries e
       WHERE e.id = ANY($1::uuid[])
-      ORDER BY (SELECT max(v.visited_at) FROM sct_officer_visits v WHERE v.enquiry_id = e.id) ${dir} NULLS LAST, e.created_at DESC, e.id
+      ORDER BY (SELECT max(v.visited_at) FROM sct_officer_visits v WHERE v.enquiry_id = e.id) ${dir} NULLS LAST, e.created_at DESC, e.id DESC
       OFFSET $2 ${take === undefined ? '' : 'LIMIT $3'}`,
     ...(take === undefined ? [ids, skip] : [ids, skip, take]),
   );
@@ -244,7 +244,7 @@ async function enquiryPage(
   return prisma.farmerEnquiry.findMany({
     where,
     include: enquiryInclude,
-    orderBy: [{ createdAt: q.sortOrder }, { id: 'asc' }],
+    orderBy: [{ createdAt: q.sortOrder }, { id: 'desc' }],
     skip,
     take,
   });

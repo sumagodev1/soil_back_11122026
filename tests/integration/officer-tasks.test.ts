@@ -423,6 +423,16 @@ describe('Daily Work Reports, lists, scope and deactivation', () => {
     expect(rx.text).toContain('Task,Officer,Source,Priority,Category,End,Completed,Late,Remarks');
   });
 
+  it('admin list: the newest created task first by default (not the end time)', async () => {
+    const o = await officer([w.district.id], { name: 'Newest' });
+    const older = await assign([o.id], { title: `Older task ${w.s}`, endAt: at(48 * 60) });
+    const newer = await assign([o.id], { title: `Newer task ${w.s}`, endAt: at(24 * 60) });
+    const list = await call('get', `/officer-tasks?officerId=${o.id}`);
+    expect(list.body.data.map((t: { id: string }) => t.id)).toEqual([newer.taskIds[0], older.taskIds[0]]);
+    const byEnd = await call('get', `/officer-tasks?officerId=${o.id}&sortBy=endAt&sortOrder=desc`);
+    expect(byEnd.body.data.map((t: { id: string }) => t.id)).toEqual([older.taskIds[0], newer.taskIds[0]]);
+  });
+
   it('permissions and OWN scope (officers you created)', async () => {
     const none = await adminUser({ 'distributors:list': 'ALL' });
     expect((await call('get', '/officer-tasks', undefined, none.session)).status).toBe(403);

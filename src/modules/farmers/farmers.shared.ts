@@ -37,6 +37,16 @@ export type Person = { id: string; name: string };
 
 export const fullName = (p: { firstName: string; lastName: string | null }) => [p.firstName, p.lastName].filter(Boolean).join(' ');
 
+/**
+ * The Farmer App sends one `farmerName` (F1.3 registration, F2.2 Edit Profile): the first word is the first name,
+ * the rest (if any) the last name. Whitespace is trimmed and collapsed, so fullName() gives the typed name back.
+ */
+export function splitFarmerName(name: string): { firstName: string; lastName: string | null } {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  const cut = clean.indexOf(' ');
+  return cut < 0 ? { firstName: clean, lastName: null } : { firstName: clean.slice(0, cut), lastName: clean.slice(cut + 1) };
+}
+
 /** The live (not deleted) farmer, or 404. */
 export async function findLive(id: string) {
   const f = await prisma.farmerProfile.findUnique({ where: { id } });

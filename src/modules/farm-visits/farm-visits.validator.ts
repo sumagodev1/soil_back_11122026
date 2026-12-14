@@ -44,12 +44,12 @@ const farmerRequestFilters = {
   status: csvList(FARMER_VISIT_STATUSES).optional(),
   ...range,
 };
-export const farmerRequestsQuery = listQuerySchema(['visitDate', 'scheduledOn'] as const, 'visitDate', farmerRequestFilters).refine(
+export const farmerRequestsQuery = listQuerySchema(['visitDate', 'scheduledOn'] as const, 'scheduledOn', farmerRequestFilters).refine(
   fromBeforeTo,
   rangeIssue,
 );
 export type FarmerRequestsQuery = z.infer<typeof farmerRequestsQuery>;
-export const farmerRequestsExportQuery = listQuerySchema(['visitDate', 'scheduledOn'] as const, 'visitDate', {
+export const farmerRequestsExportQuery = listQuerySchema(['visitDate', 'scheduledOn'] as const, 'scheduledOn', {
   ...farmerRequestFilters,
   format: exportFormat,
 }).refine(fromBeforeTo, rangeIssue);

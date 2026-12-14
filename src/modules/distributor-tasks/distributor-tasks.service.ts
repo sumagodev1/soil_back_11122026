@@ -182,7 +182,7 @@ async function batchWhere(access: AccessContext, q: DistributorTasksQuery | Expo
 }
 const batchOrder = (q: { sortBy: 'dueAt' | 'createdAt'; sortOrder: 'asc' | 'desc' }) => [
   { [q.sortBy]: q.sortOrder },
-  { id: 'asc' as const },
+  { id: 'desc' as const },
 ];
 
 function copyWhere(batchId: string, q: AssigneesQuery | ExportAssigneesQuery): Prisma.DistributorTaskWhereInput {

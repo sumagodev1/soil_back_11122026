@@ -8,7 +8,8 @@ const day = z.iso.date('Use YYYY-MM-DD');
 const fileKey = z.string().trim().min(1).max(300).optional();
 
 // ── Admin Panel ─────────────────────────────────────────────────────────────
-export const queriesQuery = listQuerySchema(['createdAt', 'lastMessageAt'], 'lastMessageAt', {
+/** Default order: newest query first (createdAt desc); sortBy=lastMessageAt sorts by the latest message. */
+export const queriesQuery = listQuerySchema(['createdAt', 'lastMessageAt'], 'createdAt', {
   /** Comma list; default OPEN,REPLIED. */
   status: csvList(QUERY_STATUSES).optional(),
   /** A distributor_query_category value. */

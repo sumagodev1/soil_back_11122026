@@ -48,7 +48,7 @@ export const locationsRepository = {
 
   async list(where: Prisma.LocationWhereInput, orderBy: Prisma.LocationOrderByWithRelationInput, skip: number, take: number) {
     const [items, total] = await prisma.$transaction([
-      prisma.location.findMany({ where, orderBy: [orderBy, { id: 'asc' }], skip, take, select }),
+      prisma.location.findMany({ where, orderBy: [orderBy, { id: 'desc' }], skip, take, select }),
       prisma.location.count({ where }),
     ]);
     return { items, total };

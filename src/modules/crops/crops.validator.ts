@@ -34,6 +34,8 @@ export const listCropsQuery = z.object({
     .optional()
     .transform((v) => v || undefined),
   status: z.enum(['active', 'inactive']).optional(),
+  /** `order` (default): the list order (sortOrder, name), as dropdowns use it. `newest`: newest first (the admin table). */
+  sort: z.enum(['order', 'newest']).default('order'),
 });
 
 export const varietySchema = z.strictObject({ name, translations: translations.prefault({}), sortOrder: sortOrder.optional() });
@@ -60,3 +62,4 @@ export type CropInput = z.infer<typeof cropSchema>;
 export type UpdateCropInput = z.infer<typeof updateCropSchema>;
 export type VarietyInput = z.infer<typeof varietySchema>;
 export type StageInput = z.infer<typeof stageSchema>;
+export type ListCropsQuery = z.infer<typeof listCropsQuery>;

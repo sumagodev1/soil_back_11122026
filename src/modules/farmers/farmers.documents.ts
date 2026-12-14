@@ -52,7 +52,7 @@ export const farmerDocumentsService = {
     assertOwnership(access, 'farmers:view', f.createdById);
     const rows = await prisma.farmerDocument.findMany({
       where: { farmerId, ...(type ? { type } : {}) },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return dtos(rows);
   },

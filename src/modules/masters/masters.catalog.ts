@@ -17,7 +17,23 @@ export const MASTER_TYPES: MasterType[] = [
   { code: 'irrigation_source', name: 'Irrigation Source', usedBy: 'Farmer farms and plantations', defaults: [] },
   { code: 'soil_type', name: 'Soil Type', usedBy: 'Farmer farms and plantations', defaults: [] },
   { code: 'land_unit', name: 'Land Area Unit', usedBy: 'Farmer and Distributor apps', defaults: ['Acre', 'Bigha', 'Hectare', 'Guntha'] },
-  { code: 'guidance_category', name: 'Crop Guidance Category', usedBy: 'Crop guidance', defaults: ['Crop Information'] },
+  {
+    code: 'guidance_category',
+    name: 'Crop Guidance Category',
+    usedBy: 'Crop guidance',
+    // PRD Farmer App Module 9 list (added only while the list is empty).
+    defaults: [
+      'Crop Information',
+      'Land Preparation & Sowing',
+      'Crop Management (stage-wise)',
+      'SCT Vedic Guidance',
+      'Pest & Disease Management',
+      'Harvest & Post-harvest',
+      'FAQs',
+    ],
+  },
+  // Farmer App F27 Topic filter (C12 knowledge-topics, F7.8 / F7.9): matched by tag name on Knowledge items.
+  { code: 'knowledge_topic', name: 'Knowledge Topic', usedBy: 'Knowledge Centre filters (Farmer App)', defaults: [] },
   { code: 'product_category', name: 'Product Category', usedBy: 'Products', defaults: [] },
   {
     code: 'complaint_type',

@@ -33,7 +33,7 @@ const STALE =
 const CHANGE =
   'Only before the start: 409 "This meeting has been cancelled." / "This meeting has already started and can no longer be changed." Scope is checked on meetings:edit AND meetings:view.';
 const JOIN_ERRORS =
-  'Cancelled: 409 MEETING_CANCELLED (details [{ field: "cancellationReason", message }] when a reason exists). Before the join window: 409. After the end: 409 "This meeting has ended." Inside the window a join attempt is recorded (kept even when Zoom then fails: 503 THIRD_PARTY_ERROR "Could not connect to Zoom. Please try again."). Returns the Meeting SDK signature (participant role).';
+  'Cancelled: 409 MEETING_CANCELLED (details [{ field: "cancellationReason", message }] when a reason exists). Before the join window: 409. After the end: 409 "This meeting has ended." Inside the window a join attempt is recorded (kept even when Zoom then fails: 503 THIRD_PARTY_ERROR "Could not connect to Zoom. Please try again."). Returns joinMethod SDK with the Meeting SDK signature (participant role), or joinMethod LINK with sdkKey / signature null when the server has no Meeting SDK keys: the app then opens joinUrl (Zoom app or browser).';
 
 export const meetingsApiRoutes: RouteDoc[] = [
   // ── Admin Panel ───────────────────────────────────────────────────────────
@@ -92,7 +92,7 @@ export const meetingsApiRoutes: RouteDoc[] = [
     path: '/meetings',
     tag: 'Meetings',
     summary: 'Meetings of one app',
-    description: `${OWN} app is required. period UPCOMING (not cancelled, not ended; start ascending), PAST (ended or cancelled; start descending), ALL (default; start descending). status: comma list of SCHEDULED, LIVE, COMPLETED, CANCELLED (worked out from the time). type, from / to (IST start date), search (title, host, one-to-one participant name / code). ${TIMES}`,
+    description: `${OWN} app is required. period UPCOMING (not cancelled, not ended; start ascending), PAST (ended or cancelled; start descending), ALL (default; start descending); same start: newest created first. status: comma list of SCHEDULED, LIVE, COMPLETED, CANCELLED (worked out from the time). type, from / to (IST start date), search (title, host, one-to-one participant name / code). ${TIMES}`,
     auth: 'bearer',
     permissions: ['meetings:list'],
     query: meetingsQuery,

@@ -94,6 +94,81 @@ async function findActivity(access: AccessContext, id: string, key: string, farm
   return row;
 }
 
+/**
+ * Writes a follow-up remark on an activity (immutable) and moves alerts to FOLLOWED_UP (step 14 rules, shared by the
+ * Admin Panel and the Officer App O4.4). With `alertId` the remark is linked to that alert: one of the same plantation
+ * (422 body.alertId otherwise) that is not closed (409); otherwise to the activity's own open alert, or — for an
+ * activity missed before registration — to its plantation's open Late Registration alert. The linked alert and the
+ * activity's own OPEN alerts move to FOLLOWED_UP.
+ */
+export async function recordActivityRemark(
+  row: { id: string; plantationId: string; farmerId: string; missedBeforeRegistration: boolean },
+  input: ActivityRemarkInput,
+  author: { userId: string; kind: 'ADMIN' | 'OFFICER' },
+  client: ClientInfo,
+) {
+  const { id } = row;
+  const { body, alertId } = input;
+  return prisma.$transaction(async (tx) => {
+    const now = new Date();
+    let open: { id: string } | null;
+    if (alertId) {
+      await tx.$queryRaw`SELECT id FROM sct_schedule_alerts WHERE id = ${alertId}::uuid FOR UPDATE`;
+      const a = await tx.scheduleAlert.findUnique({ where: { id: alertId }, select: { id: true, plantationId: true, status: true } });
+      if (!a || a.plantationId !== row.plantationId)
+        throw new ValidationError([{ field: 'body.alertId', message: 'Choose an alert of this plantation' }]);
+      if (a.status === 'CLOSED') throw new ConflictError('This alert is closed');
+      open = a;
+    } else {
+      open = await tx.scheduleAlert.findFirst({
+        where: { activityId: id, status: { not: 'CLOSED' } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      // An activity missed before registration belongs to its plantation's Late Registration alert.
+      if (!open && row.missedBeforeRegistration)
+        open = await tx.scheduleAlert.findFirst({
+          where: { plantationId: row.plantationId, type: 'LATE_REGISTRATION', status: { not: 'CLOSED' } },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+    }
+    const r = await tx.activityRemark.create({
+      data: {
+        plantationId: row.plantationId,
+        activityId: id,
+        alertId: open?.id ?? null,
+        farmerId: row.farmerId,
+        authorId: author.userId,
+        authorKind: author.kind,
+        body,
+      },
+    });
+    await tx.scheduleAlert.updateMany({
+      where: { OR: [{ activityId: id }, ...(open ? [{ id: open.id }] : [])], status: 'OPEN' },
+      data: { status: 'FOLLOWED_UP', followedUpAt: now },
+    });
+    await auditService.log(
+      {
+        actorId: author.userId,
+        action: ScheduleAudit.ACTIVITY_REMARK_ADDED,
+        entityType: ACTIVITY_ENTITY,
+        entityId: id,
+        newValues: {
+          remarkId: r.id,
+          farmerId: row.farmerId,
+          plantationId: row.plantationId,
+          alertId: r.alertId,
+          ...(author.kind === 'OFFICER' ? { authorKind: 'OFFICER' } : {}),
+        },
+        client,
+      },
+      tx,
+    );
+    return r;
+  });
+}
+
 export const monitoringService = {
   async list(access: AccessContext, q: MonitoringQuery) {
     const where = await listWhere(access, q, 'schedule_monitoring:list');
@@ -192,62 +267,10 @@ export const monitoringService = {
    * own OPEN alerts move to FOLLOWED_UP. `farmerId` (the farmer-record alias) must own the activity.
    */
   async addRemark(access: AccessContext, id: string, input: ActivityRemarkInput, client: ClientInfo, farmerId?: string) {
-    const { body, alertId } = input;
     const row = await findActivity(access, id, 'schedule_monitoring:create', farmerId);
     if (row.supersededAt)
       throw new ConflictError('This activity was replaced (crop correction or a newer schedule version); remarks are closed');
-    const remark = await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      let open: { id: string } | null;
-      if (alertId) {
-        await tx.$queryRaw`SELECT id FROM sct_schedule_alerts WHERE id = ${alertId}::uuid FOR UPDATE`;
-        const a = await tx.scheduleAlert.findUnique({ where: { id: alertId }, select: { id: true, plantationId: true, status: true } });
-        if (!a || a.plantationId !== row.plantationId)
-          throw new ValidationError([{ field: 'body.alertId', message: 'Choose an alert of this plantation' }]);
-        if (a.status === 'CLOSED') throw new ConflictError('This alert is closed');
-        open = a;
-      } else {
-        open = await tx.scheduleAlert.findFirst({
-          where: { activityId: id, status: { not: 'CLOSED' } },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true },
-        });
-        // An activity missed before registration belongs to its plantation's Late Registration alert.
-        if (!open && row.missedBeforeRegistration)
-          open = await tx.scheduleAlert.findFirst({
-            where: { plantationId: row.plantationId, type: 'LATE_REGISTRATION', status: { not: 'CLOSED' } },
-            orderBy: { createdAt: 'desc' },
-            select: { id: true },
-          });
-      }
-      const r = await tx.activityRemark.create({
-        data: {
-          plantationId: row.plantationId,
-          activityId: id,
-          alertId: open?.id ?? null,
-          farmerId: row.farmerId,
-          authorId: access.userId,
-          authorKind: 'ADMIN',
-          body,
-        },
-      });
-      await tx.scheduleAlert.updateMany({
-        where: { OR: [{ activityId: id }, ...(open ? [{ id: open.id }] : [])], status: 'OPEN' },
-        data: { status: 'FOLLOWED_UP', followedUpAt: now },
-      });
-      await auditService.log(
-        {
-          actorId: access.userId,
-          action: ScheduleAudit.ACTIVITY_REMARK_ADDED,
-          entityType: ACTIVITY_ENTITY,
-          entityId: id,
-          newValues: { remarkId: r.id, farmerId: row.farmerId, plantationId: row.plantationId, alertId: r.alertId },
-          client,
-        },
-        tx,
-      );
-      return r;
-    });
+    const remark = await recordActivityRemark(row, input, { userId: access.userId, kind: 'ADMIN' }, client);
     return remarkDto(remark, await people([remark.authorId]));
   },
 

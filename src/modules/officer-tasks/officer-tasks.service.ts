@@ -138,7 +138,7 @@ async function taskWhere(access: AccessContext, q: OfficerTasksQuery | ExportOff
 }
 const taskOrder = (q: { sortBy: 'startAt' | 'endAt' | 'createdAt'; sortOrder: 'asc' | 'desc' }) => [
   { [q.sortBy]: q.sortOrder },
-  { id: 'asc' as const },
+  { id: 'desc' as const },
 ];
 
 export const officerTasksService = {

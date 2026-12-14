@@ -5,6 +5,7 @@ import { AppError, ConflictError, NotFoundError, ValidationError } from '../../s
 import { paginated } from '../../utils/pagination';
 import type { ClientInfo } from '../../utils/requestContext';
 import { fullName, istDayStart, nextDay, people } from '../farmers/farmers.shared';
+import { farmDetails, newFarmerIds } from '../distributor-app/distributor-app.farmers';
 import { signedDownloadUrl } from '../files/files.service';
 import { packLabel } from '../products/products.service';
 import { todayIst } from '../profiles/profiles.shared';
@@ -212,9 +213,19 @@ const myInvoiceWhere = (me: string): Prisma.InvoiceWhereInput => ({
 });
 
 export const commerceAppService = {
-  // ── D4.1 (minimal) ───────────────────────────────────────────────────────
-  async farmers(me: string, q: AppFarmersQuery) {
-    const where: Prisma.FarmerProfileWhereInput = { distributorId: me, deletedAt: null };
+  // ── D4.1 ─────────────────────────────────────────────────────────────────
+  /** My farmers; isNew = the Distributor-app New badge (distributor-app.farmers.ts), cleared by D4.2. */
+  async farmers(me: string, q: AppFarmersQuery, lang: Parameters<typeof farmDetails>[1] = 'en') {
+    const where: Prisma.FarmerProfileWhereInput = {
+      distributorId: me,
+      deletedAt: null,
+      ...(q.villageId ? { villageId: q.villageId } : {}),
+      ...(q.source ? { source: q.source } : {}),
+    };
+    if (q.isNew !== undefined) {
+      const ids = await newFarmerIds(me);
+      where.id = q.isNew ? { in: ids } : { notIn: ids };
+    }
     if (q.search)
       where.OR = [
         { firstName: { contains: q.search, mode: 'insensitive' } },
@@ -232,6 +243,8 @@ export const commerceAppService = {
       }),
       prisma.farmerProfile.count({ where }),
     ]);
+    const ids = rows.map((f) => f.id);
+    const [fresh, land] = await Promise.all([newFarmerIds(me, ids), farmDetails(rows, lang)]);
     return paginated(
       rows.map((f) => ({
         farmerId: f.id,
@@ -239,7 +252,11 @@ export const commerceAppService = {
         name: fullName(f),
         mobile: f.mobile,
         village: f.village.name,
+        landArea: land.get(f.id)!.landArea,
+        landUnit: land.get(f.id)!.landUnit,
+        crops: land.get(f.id)!.crops,
         source: f.source,
+        isNew: fresh.includes(f.id),
       })),
       total,
       q.page,

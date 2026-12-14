@@ -1,7 +1,7 @@
 import { prisma } from '../../database/prisma';
 import type { AccessContext } from '../../shared/access';
 import { auditService } from '../../shared/audit/audit.service';
-import { BadRequestError, NotFoundError } from '../../shared/errors/AppError';
+import { BadRequestError, NotFoundError, ValidationError } from '../../shared/errors/AppError';
 import type { ClientInfo } from '../../utils/requestContext';
 import { SETTINGS, SETTINGS_BY_KEY, type SettingDef } from './settings.catalog';
 
@@ -48,11 +48,61 @@ export async function getSetting<T extends Value>(key: string, db: Pick<typeof p
   return (row ? row.value : def.default) as T;
 }
 
+/** The audit action of a setting change (entityType 'setting', entityId = the key). */
+export const SETTING_CHANGED = 'SETTING_CHANGED';
+export const SETTING_ENTITY = 'setting';
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * Stores a checked value of `def` (no permission check: callers authorise) and writes the SETTING_CHANGED audit
+ * record in the same transaction. `also` runs inside that transaction too (e.g. a screen's own audit entry).
+ * Returns false, writing nothing, when the value is unchanged.
+ */
+export async function saveSetting(
+  access: AccessContext,
+  def: SettingDef,
+  value: Value,
+  reason: string | undefined,
+  client: ClientInfo,
+  also?: (tx: Tx, before: Value) => Promise<void>,
+): Promise<boolean> {
+  const key = def.key;
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const before = (row?.value as Value | undefined) ?? def.default;
+  if (before === value) return false;
+  await prisma.$transaction(async (tx) => {
+    // Back to the default = no stored row, so a later change of the default applies again.
+    if (value === def.default) await tx.appSetting.deleteMany({ where: { key } });
+    else
+      await tx.appSetting.upsert({
+        where: { key },
+        create: { key, value, updatedById: access.userId },
+        update: { value, updatedById: access.userId },
+      });
+    await auditService.log(
+      {
+        actorId: access.userId,
+        action: SETTING_CHANGED,
+        entityType: SETTING_ENTITY,
+        entityId: key,
+        oldValues: { value: before },
+        newValues: { value, ...(reason ? { reason } : {}) },
+        client,
+      },
+      tx,
+    );
+    await also?.(tx, before);
+  });
+  return true;
+}
+
 /** SCT settings. Changes apply to new records and are audited. Protected by settings:view / settings:edit. */
 export const settingsService = {
+  /** Every setting except the hidden ones (managed by their own screen). */
   async list() {
     const stored = await current();
-    return SETTINGS.map((def) => {
+    return SETTINGS.filter((def) => !def.hidden).map((def) => {
       const row = stored.get(def.key);
       return { ...def, value: (row?.value as Value | undefined) ?? def.default, changed: !!row, updatedAt: row?.updatedAt ?? null };
     });
@@ -61,32 +111,11 @@ export const settingsService = {
   async update(access: AccessContext, key: string, raw: unknown, reason: string | undefined, client: ClientInfo) {
     const def = SETTINGS_BY_KEY.get(key);
     if (!def) throw new NotFoundError('Setting');
-    const value = checkValue(def, raw);
-    const row = await prisma.appSetting.findUnique({ where: { key } });
-    const before = (row?.value as Value | undefined) ?? def.default;
-    if (before === value) return (await this.list()).find((s) => s.key === key)!;
-    await prisma.$transaction(async (tx) => {
-      // Back to the default = no stored row, so a later change of the default applies again.
-      if (value === def.default) await tx.appSetting.deleteMany({ where: { key } });
-      else
-        await tx.appSetting.upsert({
-          where: { key },
-          create: { key, value, updatedById: access.userId },
-          update: { value, updatedById: access.userId },
-        });
-      await auditService.log(
-        {
-          actorId: access.userId,
-          action: 'SETTING_CHANGED',
-          entityType: 'setting',
-          entityId: key,
-          oldValues: { value: before },
-          newValues: { value, ...(reason ? { reason } : {}) },
-          client,
-        },
-        tx,
-      );
-    });
+    if (def.hidden) {
+      const message = `Managed in ${def.managedIn ?? 'its own screen'}`;
+      throw new ValidationError([{ field: 'params.key', message }], message);
+    }
+    await saveSetting(access, def, checkValue(def, raw), reason, client);
     return (await this.list()).find((s) => s.key === key)!;
   },
 };

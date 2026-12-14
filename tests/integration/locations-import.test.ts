@@ -137,6 +137,8 @@ describe('"Other" villages (SCT)', () => {
     expect([r1.status, r2.status]).toEqual([201, 201]);
     const pending = await api().get(`${P}/other-villages`).query({ talukaId: t.id }).set(bearer(admin.token));
     expect(pending.body.data).toHaveLength(2);
+    // Newest first.
+    expect(pending.body.data.map((x: { id: string }) => x.id)).toEqual([r2.body.data.id, r1.body.data.id]);
 
     const added = await api()
       .post(`${P}/other-villages/${r1.body.data.id}/add`)

@@ -18,9 +18,9 @@ const filters = {
   to: istDayField.optional(),
 };
 const sorts = ['lastActivityAt', 'markedAt', 'priority'] as const;
-export const criticalFarmersQuery = listQuerySchema(sorts, 'lastActivityAt', filters).refine(fromBeforeTo, rangeIssue);
+export const criticalFarmersQuery = listQuerySchema(sorts, 'markedAt', filters).refine(fromBeforeTo, rangeIssue);
 export type CriticalFarmersQuery = z.infer<typeof criticalFarmersQuery>;
-export const criticalFarmersExportQuery = listQuerySchema(sorts, 'lastActivityAt', { ...filters, format: exportFormat }).refine(
+export const criticalFarmersExportQuery = listQuerySchema(sorts, 'markedAt', { ...filters, format: exportFormat }).refine(
   fromBeforeTo,
   rangeIssue,
 );

@@ -4,7 +4,8 @@ import { prisma } from '../../database/prisma';
 import type { AccessContext } from '../../shared/access';
 import { ConflictError, NotFoundError, ValidationError, type ErrorDetail } from '../../shared/errors/AppError';
 import { paginated } from '../../utils/pagination';
-import { isNewAt, newSince, villagePaths } from '../farmers/farmers.shared';
+import { villagePaths } from '../farmers/farmers.shared';
+import { officerNewFarmerIds } from '../officer-app/officer-farmers.service';
 import { filesService, signedDownloadUrl } from '../files/files.service';
 import { addDays, fullName, istStart, nameIn, visitLocation } from '../field-work/field.shared';
 import {
@@ -125,10 +126,10 @@ export const officerVisitsAppService = {
           { village: { name: { contains: q.search, mode: 'insensitive' } } },
         ],
       });
-    const since = await newSince(now);
+    // New: registered within farmer.newBadgeDays and not opened (O4.2) by me since it was linked to me.
     if (q.isNew !== undefined) {
-      if (q.isNew) and.push(since ? { createdAt: { gte: since } } : { id: { in: [] } });
-      else if (since) and.push({ createdAt: { lt: since } });
+      const newIds = await officerNewFarmerIds(officerId, undefined, now);
+      and.push(q.isNew ? { id: { in: newIds } } : { id: { notIn: newIds } });
     }
     if (q.priority === 'NORMAL') and.push({ OR: [{ priority: null }, { priority: { priority: 'NORMAL' } }] });
     else if (q.priority) and.push({ priority: { priority: q.priority } });
@@ -165,11 +166,16 @@ export const officerVisitsAppService = {
       }),
       prisma.farmerProfile.count({ where }),
     ]);
-    const [paths, last] = await Promise.all([
+    const [paths, last, fresh] = await Promise.all([
       villagePaths(rows.map((r) => r.villageId)),
       lastOwnVisits(
         officerId,
         rows.map((r) => r.id),
+      ),
+      officerNewFarmerIds(
+        officerId,
+        rows.map((r) => r.id),
+        now,
       ),
     ]);
     const items = rows.map((f) => {
@@ -184,7 +190,7 @@ export const officerVisitsAppService = {
         taluka,
         selectedDistributor:
           f.distributor && !f.distributor.deletedAt ? { id: f.distributor.id, firmName: f.distributor.businessName } : null,
-        isNew: isNewAt(f.createdAt, since),
+        isNew: fresh.includes(f.id),
         priority: f.priority?.priority ?? 'NORMAL',
         lastVisitDate: lastAt ? istDayOf(lastAt) : null,
       };

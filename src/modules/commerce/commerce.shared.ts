@@ -82,18 +82,25 @@ export async function nextDocNumber(tx: Prisma.TransactionClient, scope: 'ORD' |
   return `${scope}-${day.replace(/-/g, '')}-${String(seq).padStart(4, '0')}`;
 }
 
+/** Seller code in Main Company bill numbers (Distributor codes are DST-NNNNNN, so they never clash). */
+export const COMPANY_SELLER_CODE = 'SCT';
+
 /**
- * Next bill number POI/2026-27/000001: one counter per invoice type and FY (or one continuous counter when
- * billing.resetEachFinancialYear is off); the prefix comes from billing.poiPrefix / fsiPrefix.
+ * Next bill number POI/<seller code>/2026-27/000001 (Q65): one counter per seller (the Distributor, or the SCT
+ * Main Company) + invoice type + FY (or one continuous counter per seller and type when
+ * billing.resetEachFinancialYear is off); the prefix comes from billing.poiPrefix / fsiPrefix. The seller code is
+ * the Distributor's code (DST-000001) or SCT. Invoices issued before Q65 keep their POI/2026-27/000001 numbers.
  */
-export async function nextBillNo(tx: Prisma.TransactionClient, type: InvoiceType, now = new Date()) {
+export async function nextBillNo(tx: Prisma.TransactionClient, type: InvoiceType, sellerId: string | null, now = new Date()) {
   const fy = financialYear(now);
-  const [reset, prefix] = await Promise.all([
+  const [reset, prefix, seller] = await Promise.all([
     getSetting<boolean>('billing.resetEachFinancialYear', tx),
     getSetting<string>(type === 'POI' ? 'billing.poiPrefix' : 'billing.fsiPrefix', tx),
+    sellerId ? tx.distributorProfile.findUniqueOrThrow({ where: { id: sellerId }, select: { code: true } }) : null,
   ]);
-  const seq = await bump(tx, type, reset ? fy.start : '1970-01-01');
-  return { billNo: `${prefix || type}/${fy.label}/${String(seq).padStart(6, '0')}`, fy: fy.label, seq };
+  const code = seller?.code ?? COMPANY_SELLER_CODE;
+  const seq = await bump(tx, `${type}:${sellerId ?? COMPANY_SELLER_CODE}`, reset ? fy.start : '1970-01-01');
+  return { billNo: `${prefix || type}/${code}/${fy.label}/${String(seq).padStart(6, '0')}`, fy: fy.label, seq };
 }
 
 // ── Company, parties, footer ────────────────────────────────────────────────

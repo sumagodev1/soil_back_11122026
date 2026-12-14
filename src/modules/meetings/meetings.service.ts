@@ -366,7 +366,7 @@ export const meetingsService = {
     const [rows, total] = await Promise.all([
       prisma.meeting.findMany({
         where,
-        orderBy: [{ startAt: dir }, { id: 'asc' }],
+        orderBy: [{ startAt: dir }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (q.page - 1) * q.limit,
         take: q.limit,
       }),
@@ -720,7 +720,12 @@ export const meetingsService = {
     const where: Prisma.MeetingWhereInput = { targets: { some: { farmerId } }, ...own, ...(q.type ? { type: q.type } : {}) };
     const now = new Date();
     const [rows, total] = await Promise.all([
-      prisma.meeting.findMany({ where, orderBy: [{ startAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.meeting.findMany({
+        where,
+        orderBy: [{ startAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+      }),
       prisma.meeting.count({ where }),
     ]);
     const joins = await prisma.meetingJoinAttempt.groupBy({
